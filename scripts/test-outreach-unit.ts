@@ -1,0 +1,501 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { selectBestEmail } from "../src/lib/outreach/apollo";
+import {
+  buildEmailHtml,
+  buildRelevantBackupEmail,
+  classifyProspect,
+  cleanFirstName,
+  validateDraftQuality,
+} from "../src/lib/outreach/backupTemplates";
+import { buildDailySummaryEmail } from "../src/lib/outreach/dailySummary";
+import { draftIntroEmailWithGemini } from "../src/lib/outreach/drafter";
+import {
+  buildSheetLeadRow,
+  fetchSheetState,
+  invalidateSheetCache,
+  rotateGoogleSheetThirtyDays,
+  syncDailyMetricsToGoogleSheet,
+  syncRowsToGoogleSheet,
+} from "../src/lib/outreach/gsheet";
+import { processQueuedEmails } from "../src/lib/outreach/pipeline";
+import { fallbackParseQuery } from "../src/lib/outreach/queryParser";
+import {
+  getHumanSendDelayMs,
+  getISTParts,
+  getThirtyDayCycleInfo,
+  getTodaysSendTarget,
+  isSummaryTimeIST,
+  isWithinSendWindowIST,
+} from "../src/lib/outreach/schedule";
+import { isJunkOrInvalidEmail } from "../src/lib/outreach/storage";
+import type { OutreachContact, SheetLeadRow } from "../src/lib/outreach/types";
+
+function makeContact(overrides: Partial<OutreachContact>): OutreachContact {
+  return {
+    personId: "p1",
+    firstName: "Ankit",
+    lastName: "Sharma",
+    fullName: "Ankit Sharma",
+    title: "Director",
+    seniority: "director",
+    email: "ankit@example.com",
+    emailType: "corporate",
+    emailStatus: "verified",
+    linkedinUrl: null,
+    city: "New Delhi",
+    country: "India",
+    companyName: "TechCorp India Pvt. Ltd.",
+    companyDomain: "techcorp.in",
+    industry: "information technology & services",
+    companyDescription: null,
+    ...overrides,
+  };
+}
+
+async function run() {
+  // 1. Test expanded query parser fallback
+  const parsedDelhi = fallbackParseQuery("tech industries in Delhi");
+  assert.ok(parsedDelhi.q_organization_keyword_tags.includes("information technology"));
+  assert.ok(parsedDelhi.person_locations.includes("Delhi, India"));
+  assert.ok(parsedDelhi.person_seniorities.includes("founder"));
+
+  const parsedPune = fallbackParseQuery("manufacturing founders in Pune");
+  assert.ok(parsedPune.q_organization_keyword_tags.includes("manufacturing"));
+  assert.ok(parsedPune.person_locations.includes("Pune, India"));
+  assert.ok(parsedPune.person_titles.includes("Founder"));
+
+  const parsedHyd = fallbackParseQuery("pharma CFOs in Hyderabad");
+  assert.ok(parsedHyd.q_organization_keyword_tags.includes("pharmaceuticals"));
+  assert.ok(parsedHyd.person_locations.includes("Hyderabad, India"));
+  assert.ok(parsedHyd.person_titles.includes("CFO"));
+
+  // 2. Test junk email rejection
+  assert.equal(isJunkOrInvalidEmail("info@company.com"), true);
+  assert.equal(isJunkOrInvalidEmail("careers@company.in"), true);
+  assert.equal(isJunkOrInvalidEmail("ankit.sharma@techcorp.in"), false);
+
+  // 3. Test corporate-first -> personal-email fallback
+  assert.deepEqual(selectBestEmail("ankit@techcorp.in", ["ankit.personal@gmail.com"]), {
+    email: "ankit@techcorp.in",
+    emailType: "corporate",
+  });
+  assert.deepEqual(selectBestEmail(null, ["amit.founder@gmail.com"]), {
+    email: "amit.founder@gmail.com",
+    emailType: "personal",
+  });
+  assert.deepEqual(selectBestEmail("info@techcorp.in", ["founder@gmail.com"]), {
+    email: "founder@gmail.com",
+    emailType: "personal",
+  });
+  assert.deepEqual(selectBestEmail(null, []), { email: null, emailType: null });
+
+  // 4. Test HTML email rendering & Alina signature
+  const html = buildEmailHtml(
+    "Hi Ankit,\n\nI'm Alina, from Ashish Lalwani's team.\n\nSee ashishlalwani.com for briefs.",
+    "Alina"
+  );
+  assert.ok(html.includes("Alina"));
+  assert.ok(html.includes("Office of Ashish Lalwani"));
+  assert.ok(html.includes('href="https://ashishlalwani.com/"'));
+
+  // 5. Test deterministic classification & backup email relevance across all 4 archetypes + 3 geo segments
+  const hniContact = makeContact({
+    firstName: "Syed",
+    fullName: "Syed Ali",
+    title: "Chairman & Managing Partner",
+    companyName: "Al Noor Holdings LLC",
+    city: "Mumbai",
+    country: "India",
+  });
+  assert.equal(classifyProspect(hniContact).archetype, "discreet_hni");
+  const hniMail = buildRelevantBackupEmail(hniContact, "Alina");
+  assert.equal(hniMail.angle, "discreet_hni");
+  assert.equal(hniMail.draftSource, "backup_template");
+  assert.ok(hniMail.subject.includes("Al Noor Holdings"));
+  assert.ok(hniMail.bodyText.includes("Emaar, Nakheel, Sobha"));
+
+  const founderContact = makeContact({
+    firstName: "Amit",
+    fullName: "Amit Verma",
+    title: "Co-Founder & CEO",
+    seniority: "founder",
+    companyName: "Zomato India Pvt. Ltd.",
+    city: "Gurugram",
+    country: "India",
+  });
+  const founderClass = classifyProspect(founderContact);
+  assert.equal(founderClass.archetype, "founder_ceo");
+  assert.equal(founderClass.geoSegment, "india_nri");
+  assert.equal(founderClass.cleanCompanyName, "Zomato");
+  const founderMail = buildRelevantBackupEmail(founderContact, "Alina");
+  assert.ok(founderMail.subject.includes("Zomato"));
+  assert.ok(
+    founderMail.bodyText.includes("NRIs, in Gurugram") || founderMail.bodyText.includes("NRIs")
+  );
+
+  const cfoContact = makeContact({
+    firstName: "Priya",
+    fullName: "Priya Nair",
+    title: "Chief Financial Officer",
+    city: "Mumbai",
+    country: "India",
+  });
+  const cfoMail = buildRelevantBackupEmail(cfoContact, "Alina");
+  assert.equal(cfoMail.angle, "finance_investment");
+  assert.ok(cfoMail.bodyText.includes("net yields after service charges"));
+
+  const uaeContact = makeContact({
+    firstName: "Tariq",
+    fullName: "Tariq Al Mansoori",
+    title: "VP Engineering",
+    city: "Dubai",
+    country: "United Arab Emirates",
+  });
+  const uaeClass = classifyProspect(uaeContact);
+  assert.equal(uaeClass.archetype, "corporate_leader");
+  assert.equal(uaeClass.geoSegment, "uae_local");
+  const uaeMail = buildRelevantBackupEmail(uaeContact, "Alina");
+  assert.ok(!uaeMail.bodyText.includes("NRI"));
+  assert.ok(uaeMail.bodyText.includes("Dubai-based executives"));
+
+  // 6. Test Apollo name normalization & quality validator (exact person addressing, zero Ranbir/placeholders)
+  assert.equal(cleanFirstName("Dr.", "Dr. Vikram Mehta"), "Vikram");
+  assert.equal(cleanFirstName("K.", "K. Siddharth"), "Siddharth");
+  assert.equal(cleanFirstName("SANDEEP", "SANDEEP GAUR"), "Sandeep");
+  assert.equal(cleanFirstName("tarandeep", "tarandeep singh"), "Tarandeep");
+  assert.equal(cleanFirstName("Executive", "Executive"), "there");
+  assert.equal(cleanFirstName("There", ""), "there");
+
+  assert.equal(
+    validateDraftQuality(
+      {
+        subject: "Quick intro",
+        bodyText:
+          "Hi [Name],\n\nThis is a test body with enough words to pass length checks if not for the placeholder inside the greeting line right here and now.",
+      },
+      founderContact
+    ),
+    false
+  );
+  assert.equal(
+    validateDraftQuality(
+      {
+        subject: founderMail.subject,
+        bodyText: founderMail.bodyText.replace(/Alina/g, "Ranbir"),
+      },
+      founderContact
+    ),
+    false,
+    "Validator must reject any legacy Ranbir sender text"
+  );
+  assert.equal(
+    validateDraftQuality(
+      { subject: founderMail.subject, bodyText: founderMail.bodyText },
+      founderContact
+    ),
+    true
+  );
+
+  // 7. Test offline drafter falls back cleanly when GEMINI_API_KEY is absent
+  const prevGemini = process.env.GEMINI_API_KEY;
+  const prevGoogle = process.env.GOOGLE_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
+  const offlineMail = await draftIntroEmailWithGemini(founderContact, "Alina");
+  assert.equal(offlineMail.draftSource, "backup_template");
+  assert.equal(offlineMail.angle, "founder_ceo");
+  if (prevGemini) process.env.GEMINI_API_KEY = prevGemini;
+  if (prevGoogle) process.env.GOOGLE_API_KEY = prevGoogle;
+
+  // 8. Test IST 12:00 PM – 5:00 PM send window & 9:00 PM summary boundaries
+  assert.equal(isWithinSendWindowIST(new Date("2026-12-09T06:29:00Z"), true), false);
+  assert.equal(isWithinSendWindowIST(new Date("2026-12-09T06:30:00Z"), true), true);
+  assert.equal(isWithinSendWindowIST(new Date("2026-12-09T11:29:00Z"), true), true);
+  assert.equal(isWithinSendWindowIST(new Date("2026-12-09T11:30:00Z"), true), false);
+  assert.equal(isWithinSendWindowIST(new Date("2026-12-13T08:30:00Z"), true), false);
+  assert.equal(isWithinSendWindowIST(new Date("2026-12-13T08:30:00Z"), false), true);
+  assert.equal(isSummaryTimeIST(new Date("2026-12-09T15:29:00Z")), false);
+  assert.equal(isSummaryTimeIST(new Date("2026-12-09T15:30:00Z")), true);
+  assert.equal(getISTParts(new Date("2026-12-09T15:30:00Z")).dateKey, "2026-12-09");
+
+  // 9. Test 50–60 daily target band & human send delay jitter
+  for (let day = 1; day <= 31; day++) {
+    const key = `2026-12-${String(day).padStart(2, "0")}`;
+    const t1 = getTodaysSendTarget(key, 50, 60);
+    const t2 = getTodaysSendTarget(key, 50, 60);
+    assert.equal(t1, t2, "Same IST date must produce deterministic target");
+    assert.ok(t1 >= 50 && t1 <= 60, `Target ${t1} out of [50, 60] range`);
+  }
+  const jitter = getHumanSendDelayMs();
+  assert.ok(jitter >= 210_000 && jitter <= 330_000);
+
+  // 10. Test 30-day Google Sheet rotation boundary (29 days vs 30 days)
+  const startIso = "2026-11-09T00:00:00.000Z";
+  const day29 = getThirtyDayCycleInfo(startIso, new Date("2026-12-08T12:00:00.000Z"));
+  assert.equal(day29.elapsedDays, 29);
+  assert.equal(day29.daysRemaining, 1);
+  assert.equal(day29.shouldRotate, false);
+
+  const day30 = getThirtyDayCycleInfo(startIso, new Date("2026-12-09T00:01:00.000Z"));
+  assert.equal(day30.elapsedDays, 30);
+  assert.equal(day30.daysRemaining, 0);
+  assert.equal(day30.shouldRotate, true);
+
+  // 11. Test 9 PM Daily Report HTML layout (with daily target & sheet link)
+  const summaryMail = buildDailySummaryEmail({
+    dateKey: "2026-12-09",
+    formattedDate: "Wednesday, 09 December 2026",
+    todaysTarget: 56,
+    companiesFound: 70,
+    leadsFound: 85,
+    leadsEmailed: 56,
+    sheetUrl: "https://docs.google.com/spreadsheets/d/mock123/edit",
+    sheetRotated: false,
+  });
+  assert.equal(summaryMail.subject, "Daily Report — Wednesday, 09 December 2026");
+  assert.ok(summaryMail.bodyHtml.includes("Companies Found"));
+  assert.ok(summaryMail.bodyHtml.includes("70"));
+  assert.ok(summaryMail.bodyHtml.includes("Leads Emailed"));
+  assert.ok(summaryMail.bodyHtml.includes("Daily Target: 56"));
+  assert.ok(summaryMail.bodyHtml.includes("docs.google.com/spreadsheets/d/mock123"));
+
+  // 12. Test Google Sheet Webhook Two-Way Sync, 30-Day Rotation & Daily Target Cap Stop
+  const prevWebhook = process.env.GSHEET_WEBHOOK_URL;
+  const origFetch = globalThis.fetch;
+
+  const dataDir = path.join(process.cwd(), "data");
+  const historyPath = path.join(dataDir, "outreach_history.json");
+  const queuePath = path.join(dataDir, "send_queue.json");
+  const configPath = path.join(dataDir, "outreach_config.json");
+
+  const savedHistory = fs.existsSync(historyPath) ? fs.readFileSync(historyPath, "utf-8") : null;
+  const savedQueue = fs.existsSync(queuePath) ? fs.readFileSync(queuePath, "utf-8") : null;
+  const savedConfig = fs.existsSync(configPath) ? fs.readFileSync(configPath, "utf-8") : null;
+
+  try {
+    process.env.GSHEET_WEBHOOK_URL = "https://script.google.com/macros/s/mock/exec";
+    invalidateSheetCache();
+
+    const mockActive = new Map<string, SheetLeadRow>();
+    const mockArchive = new Map<string, { email: string; personId: string }>();
+    const mockMetrics: Array<Record<string, unknown>> = [];
+    let mockCycleStart = "2026-11-01T00:00:00.000Z";
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method || "GET").toUpperCase();
+
+      if (method === "GET" && url.includes("action=state")) {
+        const u = new URL(url);
+        const dateKey = u.searchParams.get("dateKey") || "";
+        const knownEmails = new Set<string>();
+        const knownPersonIds = new Set<string>();
+        let sentTodayCount = 0;
+
+        for (const r of mockActive.values()) {
+          if (r.status !== "FAILED") {
+            knownEmails.add(r.email.toLowerCase());
+            if (r.apolloPersonId) knownPersonIds.add(r.apolloPersonId);
+          }
+          if (r.status === "SENT" && dateKey && r.sentDateIst.startsWith(dateKey)) {
+            sentTodayCount += 1;
+          }
+        }
+        for (const a of mockArchive.values()) {
+          knownEmails.add(a.email.toLowerCase());
+          if (a.personId) knownPersonIds.add(a.personId);
+        }
+
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            sheetUrl: "https://docs.google.com/spreadsheets/d/mock_sheet/edit",
+            knownEmails: Array.from(knownEmails),
+            knownPersonIds: Array.from(knownPersonIds),
+            activeRowCount: mockActive.size,
+            archivedRowCount: mockArchive.size,
+            sentTodayCount,
+            cycleStartedAt: mockCycleStart,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (method === "POST") {
+        const payload = JSON.parse(String(init?.body || "{}"));
+        if (payload.action === "upsert_rows") {
+          for (const row of (payload.rows || []) as SheetLeadRow[]) {
+            mockActive.set(row.email.toLowerCase(), row);
+          }
+          return new Response(JSON.stringify({ ok: true, count: (payload.rows || []).length }), {
+            status: 200,
+          });
+        }
+        if (payload.action === "log_daily_metrics") {
+          mockMetrics.push(payload.metric);
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (payload.action === "rotate_30_days") {
+          let archivedCount = 0;
+          if (payload.mode === "archive_and_clear") {
+            for (const r of mockActive.values()) {
+              mockArchive.set(r.email.toLowerCase(), {
+                email: r.email.toLowerCase(),
+                personId: r.apolloPersonId,
+              });
+              archivedCount++;
+            }
+          } else if (payload.mode === "hard_clear") {
+            mockArchive.clear();
+          }
+          mockActive.clear();
+          mockCycleStart = payload.newCycleStartedAt || new Date().toISOString();
+          return new Response(
+            JSON.stringify({ ok: true, archivedCount, newCycleStartedAt: mockCycleStart }),
+            { status: 200 }
+          );
+        }
+      }
+
+      throw new Error(`Unexpected fetch in unit test: ${method} ${url}`);
+    }) as typeof fetch;
+
+    const testDate = new Date("2026-12-09T08:00:00.000Z"); // 13:30 IST (inside 12-5 PM window)
+    const testDateKey = getISTParts(testDate).dateKey;
+
+    // Upsert a QUEUED row and then upgrade it to SENT
+    const rowQueued = buildSheetLeadRow({
+      contact: founderContact,
+      draft: founderMail,
+      status: "QUEUED",
+      recipientEmail: "amit@zomato.com",
+      campaignQuery: "tech industries in Delhi",
+      senderName: "Alina",
+      senderEmail: "alina@vibgyorrealestate.com",
+      now: testDate,
+    });
+    const sync1 = await syncRowsToGoogleSheet([rowQueued]);
+    assert.equal(sync1.synced, true);
+    assert.equal(mockActive.size, 1);
+    assert.equal(mockActive.get("amit@zomato.com")?.status, "QUEUED");
+
+    const rowSent: SheetLeadRow = { ...rowQueued, status: "SENT" };
+    await syncRowsToGoogleSheet([rowSent]);
+    assert.equal(mockActive.size, 1, "Upsert must update existing row instead of duplicating");
+    assert.equal(mockActive.get("amit@zomato.com")?.status, "SENT");
+
+    const stateBeforeRotate = await fetchSheetState({ forceRefresh: true, now: testDate });
+    assert.equal(stateBeforeRotate.connected, true);
+    assert.equal(stateBeforeRotate.activeRowCount, 1);
+    assert.equal(stateBeforeRotate.sentTodayCount, 1);
+    assert.ok(stateBeforeRotate.knownEmails.includes("amit@zomato.com"));
+
+    // Rotate 30-day sheet with archive_and_clear: Active_Outreach clears to 0, but amit@zomato.com stays suppressed!
+    const rot1 = await rotateGoogleSheetThirtyDays("archive_and_clear", testDate);
+    assert.equal(rot1.rotated, true);
+    assert.equal(rot1.archivedCount, 1);
+
+    const stateAfterArchive = await fetchSheetState({ forceRefresh: true, now: testDate });
+    assert.equal(stateAfterArchive.activeRowCount, 0);
+    assert.equal(stateAfterArchive.archivedRowCount, 1);
+    assert.ok(
+      stateAfterArchive.knownEmails.includes("amit@zomato.com"),
+      "Archived leads must stay suppressed in archive_and_clear mode"
+    );
+
+    // Log daily metrics
+    const mRes = await syncDailyMetricsToGoogleSheet({
+      dateIst: testDateKey,
+      target: 55,
+      companiesFound: 42,
+      leadsEmailed: 55,
+      sheetCleared: "YES",
+    });
+    assert.equal(mRes.synced, true);
+    assert.equal(mockMetrics.length, 1);
+
+    // Test queue cap enforcement: when sentTodayCount already equals today's target, processQueuedEmails sends 0 and keeps overflow queued
+    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+    const targetForTestDay = getTodaysSendTarget(testDateKey, 50, 60);
+    for (let i = 0; i < targetForTestDay; i++) {
+      mockActive.set(`lead${i}@corp.com`, {
+        ...rowSent,
+        email: `lead${i}@corp.com`,
+        apolloPersonId: `pid_${i}`,
+      });
+    }
+    invalidateSheetCache();
+
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        targetQueries: ["tech industries in Delhi"],
+        nextQueryIndex: 0,
+        dailyTargetMin: 50,
+        dailyTargetMax: 60,
+        cycleStartedAt: testDate.toISOString(),
+        rotationMode: "archive_and_clear",
+      }),
+      "utf-8"
+    );
+    fs.writeFileSync(
+      historyPath,
+      JSON.stringify({ sentEmails: {}, campaigns: [], dailyStats: {} }),
+      "utf-8"
+    );
+    fs.writeFileSync(
+      queuePath,
+      JSON.stringify([
+        {
+          id: "q_overflow_1",
+          runId: "r1",
+          query: "tech industries in Delhi",
+          contact: founderContact,
+          draft: founderMail,
+          recipientEmail: "overflow_for_tomorrow@zomato.com",
+          senderName: "Alina",
+          senderEmail: "alina@vibgyorrealestate.com",
+          queuedAt: testDate.toISOString(),
+          status: "queued",
+        },
+      ]),
+      "utf-8"
+    );
+
+    const drainRes = await processQueuedEmails(5, true, testDate);
+    assert.equal(drainRes.todaysTarget, targetForTestDay);
+    assert.equal(drainRes.sent, 0, "Must stop sending once today's 50-60 target is reached");
+    assert.equal(drainRes.remainingQueued, 1, "Overflow lead must stay queued for tomorrow");
+
+    // Hard clear wipes both active and archive
+    await rotateGoogleSheetThirtyDays("hard_clear", testDate);
+    assert.equal(mockActive.size, 0);
+    assert.equal(mockArchive.size, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevWebhook !== undefined) {
+      process.env.GSHEET_WEBHOOK_URL = prevWebhook;
+    } else {
+      delete process.env.GSHEET_WEBHOOK_URL;
+    }
+    invalidateSheetCache();
+
+    if (savedHistory !== null) fs.writeFileSync(historyPath, savedHistory, "utf-8");
+    else if (fs.existsSync(historyPath)) fs.unlinkSync(historyPath);
+
+    if (savedQueue !== null) fs.writeFileSync(queuePath, savedQueue, "utf-8");
+    else if (fs.existsSync(queuePath)) fs.unlinkSync(queuePath);
+
+    if (savedConfig !== null) fs.writeFileSync(configPath, savedConfig, "utf-8");
+    else if (fs.existsSync(configPath)) fs.unlinkSync(configPath);
+  }
+
+  console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

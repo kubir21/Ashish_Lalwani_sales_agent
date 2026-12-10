@@ -1,0 +1,136 @@
+:root{
+  --bg:#F5F5F5;
+  --bg-2:#EFEDE8;
+  --surface:#FFFFFF;
+  --text:#111111;
+  --gold:#B79B6F;
+  --gold-ink:#8A6B3E;
+  --gold-2:#D6C3A0;
+  --deep:#000000;
+  --serif:var(--font-cormorant),Georgia,serif;
+  --sans:var(--font-manrope),system-ui,sans-serif;
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;-webkit-font-smoothing:antialiased}
+html,body{max-width:100%;overflow-x:clip}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-weight:400;line-height:1.65}
+a{color:inherit;text-decoration:none}
+ul{list-style:none}
+img{max-width:100%;display:block}
+::selection{background:var(--gold);color:#000}
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px}
+em{font-family:var(--serif);font-style:italic;color:var(--gold-ink)}
+.eyebrow{font-size:.75rem;letter-spacing:.28em;text-transform:uppercase;color:var(--gold-ink);font-weight:700;margin-bottom:20px}
+.lead{font-size:clamp(1.05rem,1.6vw,1.3rem);font-weight:300;margin-bottom:20px;opacity:.9;overflow-wrap:break-word}
+
+.nav__logo{display:inline-flex;align-items:center;line-height:1;font-family:var(--serif);font-size:1.7rem;font-weight:600;letter-spacing:.04em}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:16px 34px;border-radius:999px;background:var(--gold);color:#000;font-weight:800;font-size:.85rem;letter-spacing:.12em;text-transform:uppercase;position:relative;overflow:hidden;transition:transform .25s ease,color .4s,border-color .4s;border:1px solid var(--gold);min-width:0;text-align:center;cursor:pointer}
+.btn span{position:relative;z-index:1;display:block;pointer-events:none}
+.btn::before{content:"";position:absolute;inset:0;background:var(--deep);transform:translateY(101%);border-radius:50% 50% 0 0;transition:transform .6s var(--ease),border-radius .6s var(--ease)}
+.btn:hover{color:#fff;border-color:var(--deep)}
+.btn:hover::before{transform:translateY(0);border-radius:0}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn--ghost{background:transparent;color:var(--text);border-color:rgba(0,0,0,.3)}
+.btn--ghost::before{background:var(--gold)}
+.btn--ghost:hover{color:#000;border-color:var(--gold)}
+.btn--sm{padding:11px 22px;font-size:.72rem}
+.btn--gold{background:var(--gold);color:#000}
+
+/* Outreach Agent Console (/outreach) */
+.outreach-shell{min-height:100vh;background:var(--bg);color:var(--text)}
+.outreach-topbar{position:sticky;top:0;z-index:50;background:rgba(245,245,245,.92);backdrop-filter:blur(12px);border-bottom:1px solid rgba(0,0,0,.07);padding:14px 0}
+.outreach-topbar__inner{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.outreach-topbar__meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.outreach-pill{font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:6px 12px;border-radius:999px;background:rgba(183,155,111,.16);color:var(--gold-ink)}
+.outreach-stat{font-size:.82rem;color:rgba(0,0,0,.7)}
+
+.outreach-main{padding:44px 24px 80px}
+.outreach-header{max-width:780px;margin-bottom:28px}
+.outreach-title{font-family:var(--serif);font-weight:600;font-size:clamp(2.2rem,5vw,3.6rem);line-height:1.08;margin-bottom:14px}
+.outreach-lead{font-size:1rem;opacity:.8;margin-bottom:0}
+
+.outreach-form{background:#fff;border:1px solid rgba(183,155,111,.28);border-radius:22px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.04);margin-bottom:24px}
+.outreach-form__grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}
+.outreach-field{display:flex;flex-direction:column;gap:6px}
+.outreach-field--wide{grid-column:span 2}
+.outreach-field span{font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(0,0,0,.62)}
+.outreach-field input,.outreach-field select,.outreach-field textarea{padding:11px 14px;border:1px solid rgba(0,0,0,.15);border-radius:10px;font-family:var(--sans);font-size:.9rem;background:#fafafa}
+.outreach-field input:focus,.outreach-field select:focus,.outreach-field textarea:focus{outline:none;border-color:var(--gold);background:#fff}
+
+.outreach-ledger-card{background:#fff;border:1px solid rgba(183,155,111,.32);border-radius:22px;padding:24px 28px;box-shadow:0 16px 44px rgba(0,0,0,.04);margin-bottom:22px}
+.outreach-ledger-card__top{display:grid;grid-template-columns:1.1fr 1.2fr;gap:24px;align-items:center}
+.outreach-target-block__head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
+.outreach-target-count{font-family:var(--serif);font-size:1.75rem;color:var(--text)}
+.outreach-target-count span{font-family:var(--sans);font-size:.82rem;font-weight:600;color:rgba(0,0,0,.55)}
+.outreach-progress{height:10px;border-radius:999px;background:#f2eee6;overflow:hidden;margin-bottom:10px}
+.outreach-progress__fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#8A6B3E,#C5A572);transition:width .35s ease}
+.outreach-target-meta{display:flex;flex-wrap:wrap;gap:14px;font-size:.8rem;color:rgba(0,0,0,.66)}
+
+.outreach-sheet-block{display:flex;flex-direction:column;gap:12px;align-items:flex-end}
+.outreach-sheet-block__status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.outreach-sheet-badge{font-size:.74rem;font-weight:700;padding:5px 12px;border-radius:999px}
+.outreach-sheet-badge.is-connected{background:#dcfce7;color:#166534}
+.outreach-sheet-badge.is-local{background:#fef3c7;color:#92400e}
+.outreach-cycle-pill{font-size:.76rem;padding:5px 11px;border-radius:999px;background:#f4efe6;color:var(--gold-ink)}
+.outreach-sheet-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+
+.outreach-subpanel{margin-top:18px;padding-top:18px;border-top:1px solid rgba(0,0,0,.08)}
+.outreach-subpanel h4{font-family:var(--serif);font-size:1.25rem;margin-bottom:8px}
+.outreach-setup-steps{margin:0;padding-left:20px;display:grid;gap:6px;font-size:.86rem;line-height:1.55;color:rgba(0,0,0,.78)}
+.outreach-setup-steps code{background:#f5f0e6;padding:2px 6px;border-radius:6px;font-size:.8rem}
+.outreach-autopilot-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.outreach-minmax{display:flex;align-items:center;gap:8px}
+.outreach-minmax input{width:100%;min-width:68px}
+.outreach-minmax span{text-transform:none;letter-spacing:0;font-size:.82rem}
+.outreach-checkbox{grid-column:span 2;display:flex;align-items:center;gap:10px;font-size:.86rem;color:rgba(0,0,0,.78);cursor:pointer}
+.outreach-form__actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.outreach-status{font-size:.88rem;color:var(--gold-ink);font-weight:600}
+.outreach-error{margin-top:14px;padding:10px 14px;border-radius:10px;background:#fef2f2;color:#b91c1c;font-size:.86rem;border:1px solid #fecaca}
+
+.outreach-filters-card{background:#fff;border:1px solid rgba(0,0,0,.07);border-radius:14px;padding:14px 18px;margin-bottom:18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.outreach-filters-label{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:rgba(0,0,0,.55)}
+.outreach-tags{display:flex;gap:8px;flex-wrap:wrap}
+.outreach-tag{font-size:.74rem;padding:4px 10px;border-radius:999px;background:#f4efe6;color:var(--gold-ink);font-weight:600}
+
+.outreach-summary-bar{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:22px}
+.outreach-summary-bar div{background:#fff;border:1px solid rgba(183,155,111,.22);border-radius:14px;padding:14px 16px;text-align:center}
+.outreach-summary-bar span{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;color:rgba(0,0,0,.5);margin-bottom:4px}
+.outreach-summary-bar b{font-family:var(--serif);font-size:1.75rem;color:var(--text)}
+
+.outreach-workspace{display:grid;grid-template-columns:1fr 1.3fr;gap:20px;align-items:start}
+.outreach-results-list{background:#fff;border:1px solid rgba(0,0,0,.07);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px;max-height:620px;overflow-y:auto}
+.outreach-results-list h3{font-family:var(--serif);font-size:1.35rem;margin-bottom:6px}
+.outreach-lead-row{text-align:left;width:100%;padding:12px 14px;border-radius:12px;border:1px solid rgba(0,0,0,.08);background:#fafafa;cursor:pointer;transition:border-color .2s,background .2s}
+.outreach-lead-row:hover{border-color:var(--gold)}
+.outreach-lead-row.is-selected{border-color:var(--gold);background:#fcf8f1}
+.outreach-lead-row__top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+.outreach-lead-row__sub{font-size:.82rem;color:rgba(0,0,0,.72);margin-bottom:3px}
+.outreach-lead-row__email{font-size:.76rem;color:rgba(0,0,0,.52)}
+
+.outreach-badge{font-size:.66rem;text-transform:uppercase;letter-spacing:.08em;font-weight:700;padding:3px 8px;border-radius:999px}
+.outreach-badge--sent{background:#dcfce7;color:#166534}
+.outreach-badge--queued{background:#dbeafe;color:#1e40af}
+.outreach-badge--dry_run{background:#fef3c7;color:#92400e}
+.outreach-badge--skipped_duplicate,.outreach-badge--skipped_no_email{background:#f3f4f6;color:#4b5563}
+.outreach-badge--failed{background:#fee2e2;color:#991b1b}
+
+.outreach-preview-pane{background:#fff;border:1px solid rgba(0,0,0,.07);border-radius:18px;padding:24px}
+.outreach-preview-pane__head{padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid rgba(0,0,0,.07)}
+.outreach-preview-pane__head h4{font-family:var(--serif);font-size:1.65rem;margin-bottom:4px}
+.outreach-preview-pane__meta{font-size:.82rem;color:rgba(0,0,0,.65);margin-top:6px}
+.outreach-email-card{border:1px solid rgba(183,155,111,.25);border-radius:14px;overflow:hidden}
+.outreach-email-card__subject{background:#fcf9f3;padding:12px 16px;border-bottom:1px solid rgba(183,155,111,.2);font-size:.9rem;font-weight:600}
+.outreach-email-card__subject span{color:var(--gold-ink);margin-right:6px}
+.outreach-email-card__body{padding:18px 16px;font-family:var(--sans);font-size:.88rem;line-height:1.65;white-space:pre-wrap;margin:0;color:#1f2937}
+.outreach-empty{font-size:.9rem;color:rgba(0,0,0,.5);padding:20px 0}
+
+@media(max-width:900px){
+  .outreach-ledger-card__top,.outreach-autopilot-grid,.outreach-form__grid{grid-template-columns:1fr}
+  .outreach-sheet-block,.outreach-sheet-block__status,.outreach-sheet-actions{align-items:flex-start;justify-content:flex-start}
+  .outreach-field--wide,.outreach-checkbox{grid-column:span 1}
+  .outreach-summary-bar{grid-template-columns:repeat(2,1fr)}
+  .outreach-workspace{grid-template-columns:1fr}
+}

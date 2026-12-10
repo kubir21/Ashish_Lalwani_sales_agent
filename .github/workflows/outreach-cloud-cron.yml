@@ -1,0 +1,54 @@
+name: Outreach 24-7 Cloud Scheduler (12-5 PM IST & 9 PM IST)
+
+on:
+  schedule:
+    # 12:00 PM - 12:55 PM IST (06:30 - 06:55 UTC), Mon-Sat
+    - cron: "30,35,40,45,50,55 6 * * 1-6"
+    # 01:00 PM - 04:25 PM IST (07:00 - 10:55 UTC), Mon-Sat
+    - cron: "*/5 7-10 * * 1-6"
+    # 04:30 PM - 04:55 PM IST (11:00 - 11:25 UTC), Mon-Sat
+    - cron: "0,5,10,15,20,25 11 * * 1-6"
+    # 09:00 PM IST Daily Summary Report (15:30 UTC), Daily
+    - cron: "30 15 * * *"
+  workflow_dispatch:
+    inputs:
+      force_summary:
+        description: "Trigger 9 PM Daily Summary Report (?summary=1)"
+        required: false
+        default: "false"
+
+jobs:
+  ping-vercel-outreach-cron:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERCEL_APP_URL: ${{ vars.VERCEL_APP_URL || secrets.VERCEL_APP_URL || '' }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Trigger Vercel Cloud Outreach Endpoint
+        run: |
+          BASE_URL="${VERCEL_APP_URL%/}"
+          if [ -z "$BASE_URL" ]; then
+            echo "VERCEL_APP_URL is not configured yet in repository variables."
+            exit 0
+          fi
+
+          ENDPOINT="${BASE_URL}/api/outreach/cron"
+          if [ "${{ github.event.schedule }}" = "30 15 * * *" ] || [ "${{ inputs.force_summary }}" = "true" ]; then
+            ENDPOINT="${ENDPOINT}?summary=1"
+          fi
+
+          echo "Calling ${ENDPOINT} ..."
+          if [ -n "$CRON_SECRET" ]; then
+            RESPONSE=$(curl -sS -w "\nHTTP_STATUS:%{http_code}" -H "Authorization: Bearer ${CRON_SECRET}" "$ENDPOINT")
+          else
+            RESPONSE=$(curl -sS -w "\nHTTP_STATUS:%{http_code}" "$ENDPOINT")
+          fi
+
+          BODY=$(echo "$RESPONSE" | sed '/^HTTP_STATUS:/d')
+          STATUS=$(echo "$RESPONSE" | tr -d '\r' | sed -n 's/^HTTP_STATUS://p')
+          echo "Response (${STATUS}): ${BODY}"
+
+          if [ "$STATUS" -ge 400 ]; then
+            exit 1
+          fi
