@@ -28,8 +28,15 @@ import {
   getTodaysSendTarget,
   isSummaryTimeIST,
   isWithinSendWindowIST,
+  isWithinSlidingWindowDays,
+  parseISTDateString,
 } from "../src/lib/outreach/schedule";
-import { isJunkOrInvalidEmail } from "../src/lib/outreach/storage";
+import {
+  isAlreadySentEmail,
+  isJunkOrInvalidEmail,
+  pruneExpiredSentEmails,
+  type OutreachHistoryStore,
+} from "../src/lib/outreach/storage";
 import type { OutreachContact, SheetLeadRow } from "../src/lib/outreach/types";
 
 function makeContact(overrides: Partial<OutreachContact>): OutreachContact {
@@ -491,6 +498,47 @@ async function run() {
     if (savedConfig !== null) fs.writeFileSync(configPath, savedConfig, "utf-8");
     else if (fs.existsSync(configPath)) fs.unlinkSync(configPath);
   }
+
+  // 14. Test 30-day sliding window deduplication (Day 29 -> Day 32 still suppressed; Day 31+ eligible)
+  const day32Now = new Date("2026-12-31T08:00:00.000Z");
+  const day29SentAt = new Date(day32Now.getTime() - 3 * 86_400_000).toISOString(); // 3 days ago
+  const day0ExpiredSentAt = new Date(day32Now.getTime() - 31 * 86_400_000).toISOString(); // 31 days ago
+
+  assert.equal(isWithinSlidingWindowDays(day29SentAt, day32Now, 30), true);
+  assert.equal(isWithinSlidingWindowDays(day0ExpiredSentAt, day32Now, 30), false);
+  assert.ok(parseISTDateString("2026-12-10 14:05 IST") !== null);
+  assert.equal(isWithinSlidingWindowDays("2026-12-28 14:05 IST", day32Now, 30), true);
+  assert.equal(isWithinSlidingWindowDays("2026-11-25 14:05 IST", day32Now, 30), false);
+
+  const slidingHistory: OutreachHistoryStore = {
+    sentEmails: {
+      "day29@example.com": {
+        personId: "p29",
+        fullName: "Day 29 Lead",
+        companyName: "Recent Co",
+        subject: "Hi",
+        sentAt: day29SentAt,
+        runId: "r1",
+      },
+      "expired@example.com": {
+        personId: "p0",
+        fullName: "Expired Lead",
+        companyName: "Old Co",
+        subject: "Hi",
+        sentAt: day0ExpiredSentAt,
+        runId: "r0",
+      },
+    },
+    campaigns: [],
+    dailyStats: {},
+  };
+
+  assert.equal(isAlreadySentEmail("day29@example.com", slidingHistory, day32Now), true);
+  assert.equal(isAlreadySentEmail("expired@example.com", slidingHistory, day32Now), false);
+  const prunedCount = pruneExpiredSentEmails(slidingHistory, day32Now, 30);
+  assert.equal(prunedCount, 1);
+  assert.ok(slidingHistory.sentEmails["day29@example.com"]);
+  assert.equal(slidingHistory.sentEmails["expired@example.com"], undefined);
 
   console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
 }

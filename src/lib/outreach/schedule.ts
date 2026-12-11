@@ -175,6 +175,45 @@ export function getThirtyDayCycleInfo(
   };
 }
 
+export const THIRTY_DAYS_MS = 30 * 86_400_000;
+
+/**
+ * Parses an ISO timestamp or IST sheet string ("YYYY-MM-DD HH:MM IST" or "YYYY-MM-DD")
+ * into UTC epoch milliseconds. Returns null if unparseable.
+ */
+export function parseISTDateString(value: string | undefined | null): number | null {
+  if (!value || typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const istMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2})(?:\s*IST)?)?$/i);
+  if (istMatch) {
+    const year = Number(istMatch[1]);
+    const month = Number(istMatch[2]) - 1;
+    const day = Number(istMatch[3]);
+    const hour = istMatch[4] ? Number(istMatch[4]) : 0;
+    const minute = istMatch[5] ? Number(istMatch[5]) : 0;
+    return Date.UTC(year, month, day, hour, minute) - IST_OFFSET_MS;
+  }
+
+  const parsed = Date.parse(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Returns true if `sentAt` falls within the trailing `windowDays` (default 30) relative to `now`.
+ */
+export function isWithinSlidingWindowDays(
+  sentAt: string | undefined | null,
+  now: Date = new Date(),
+  windowDays = 30
+): boolean {
+  const sentMs = parseISTDateString(sentAt);
+  if (sentMs === null) return false;
+  const ageMs = now.getTime() - sentMs;
+  return ageMs < windowDays * 86_400_000;
+}
+
 /**
  * Randomized human-like spacing (default 3.5 to 5.5 minutes) so 50–60 emails
  * spread naturally across the 300-minute 12:00 PM – 5:00 PM IST window.

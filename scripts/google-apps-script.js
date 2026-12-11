@@ -101,6 +101,22 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function isWithinLast30Days_(dateStr, nowMs) {
+  if (!dateStr) return false;
+  var s = String(dateStr).trim();
+  if (!s) return false;
+  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2})(?:\s*IST)?)?/i);
+  var ms;
+  if (m) {
+    var istOffsetMs = (5 * 60 + 30) * 60 * 1000;
+    ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), m[4] ? Number(m[4]) : 0, m[5] ? Number(m[5]) : 0) - istOffsetMs;
+  } else {
+    ms = Date.parse(s);
+  }
+  if (!isFinite(ms)) return false;
+  return (nowMs - ms) < 30 * 86400000;
+}
+
 function doGet(e) {
   var lock = LockService.getDocumentLock();
   lock.waitLock(15000);
@@ -132,11 +148,14 @@ function doGet(e) {
 
     var archiveLastRow = wb.archive.getLastRow();
     var archivedCount = Math.max(0, archiveLastRow - 1);
+    var nowMs = Date.now();
     if (archivedCount > 0) {
       var archiveValues = wb.archive.getRange(2, 1, archivedCount, ARCHIVE_HEADERS.length).getValues();
       for (var j = 0; j < archiveValues.length; j++) {
         var archEmail = String(archiveValues[j][0] || "").trim().toLowerCase();
         var archPid = String(archiveValues[j][1] || "").trim();
+        var firstContacted = String(archiveValues[j][3] || "").trim();
+        if (!isWithinLast30Days_(firstContacted, nowMs)) continue;
         if (archEmail) knownEmailsMap[archEmail] = true;
         if (archPid) knownPersonIdsMap[archPid] = true;
       }

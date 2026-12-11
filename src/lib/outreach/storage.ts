@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { getDailyTargetBounds, getISTParts } from "./schedule";
+import { getDailyTargetBounds, getISTParts, isWithinSlidingWindowDays } from "./schedule";
 import type {
   CampaignRunSummary,
   DailyStatsEntry,
@@ -193,9 +193,31 @@ export function recordDiscoveredCompanyAndLead(
   }
 }
 
-export function isAlreadySentEmail(email: string, history?: OutreachHistoryStore): boolean {
+export function isAlreadySentEmail(
+  email: string,
+  history?: OutreachHistoryStore,
+  now: Date = new Date(),
+  windowDays = 30
+): boolean {
   const store = history ?? loadOutreachHistory();
-  return Boolean(store.sentEmails[email.trim().toLowerCase()]);
+  const entry = store.sentEmails[email.trim().toLowerCase()];
+  if (!entry) return false;
+  return isWithinSlidingWindowDays(entry.sentAt, now, windowDays);
+}
+
+export function pruneExpiredSentEmails(
+  history: OutreachHistoryStore,
+  now: Date = new Date(),
+  windowDays = 30
+): number {
+  let pruned = 0;
+  for (const [email, entry] of Object.entries(history.sentEmails)) {
+    if (!isWithinSlidingWindowDays(entry?.sentAt, now, windowDays)) {
+      delete history.sentEmails[email];
+      pruned++;
+    }
+  }
+  return pruned;
 }
 
 export function loadSendQueue(): QueuedOutreachItem[] {
@@ -335,7 +357,9 @@ export function rotateLocalThirtyDayCycle(
 
   history.campaigns = [];
   if (effectiveMode === "hard_clear") {
-    history.sentEmails = {};
+    // Preserve any contacts emailed within the last 30 days so a cycle boundary
+    // never re-emails someone from Day 29 on Day 32.
+    pruneExpiredSentEmails(history, now, 30);
   }
 
   const todayKey = getISTParts(now).dateKey;

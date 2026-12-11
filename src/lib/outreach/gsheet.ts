@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { getISTParts, getThirtyDayCycleInfo } from "./schedule";
+import { getISTParts, getThirtyDayCycleInfo, isWithinSlidingWindowDays } from "./schedule";
 import { loadOutreachConfig, loadOutreachHistory, saveOutreachConfig } from "./storage";
 import type {
   DraftedIntroEmail,
@@ -136,14 +136,17 @@ function leadRowToCells(row: SheetLeadRow): string[] {
   ];
 }
 
-function buildFallbackLocalState(error?: string): SheetSyncState {
+function buildFallbackLocalState(error?: string, now: Date = new Date()): SheetSyncState {
   const config = loadOutreachConfig();
   const history = loadOutreachHistory();
-  const todayKey = getISTParts().dateKey;
-  const cycle = getThirtyDayCycleInfo(config.cycleStartedAt);
-  const knownEmails = Object.keys(history.sentEmails).map((e) => e.trim().toLowerCase());
-  const knownPersonIds = Object.values(history.sentEmails)
-    .map((v) => v.personId)
+  const todayKey = getISTParts(now).dateKey;
+  const cycle = getThirtyDayCycleInfo(config.cycleStartedAt, now);
+  const recentEntries = Object.entries(history.sentEmails).filter(([, v]) =>
+    isWithinSlidingWindowDays(v.sentAt, now, 30)
+  );
+  const knownEmails = recentEntries.map(([e]) => e.trim().toLowerCase());
+  const knownPersonIds = recentEntries
+    .map(([, v]) => v.personId)
     .filter(Boolean);
 
   return {
@@ -382,16 +385,19 @@ export async function fetchSheetState(options?: {
 
       const cycle = getThirtyDayCycleInfo(effectiveCycleStart, now);
       const localHistory = loadOutreachHistory();
+      const recentLocalEntries = Object.entries(localHistory.sentEmails).filter(([, v]) =>
+        isWithinSlidingWindowDays(v.sentAt, now, 30)
+      );
       const mergedEmails = new Set<string>(
-        Object.keys(localHistory.sentEmails).map((e) => e.trim().toLowerCase())
+        recentLocalEntries.map(([e]) => e.trim().toLowerCase())
       );
       for (const email of payload.knownEmails || []) {
         if (email) mergedEmails.add(email.trim().toLowerCase());
       }
 
       const mergedPersonIds = new Set<string>(
-        Object.values(localHistory.sentEmails)
-          .map((v) => v.personId)
+        recentLocalEntries
+          .map(([, v]) => v.personId)
           .filter(Boolean)
       );
       for (const pid of payload.knownPersonIds || []) {
@@ -428,12 +434,15 @@ export async function fetchSheetState(options?: {
     ]);
 
     const localHistory = loadOutreachHistory();
+    const recentLocalEntries = Object.entries(localHistory.sentEmails).filter(([, v]) =>
+      isWithinSlidingWindowDays(v.sentAt, now, 30)
+    );
     const knownEmails = new Set<string>(
-      Object.keys(localHistory.sentEmails).map((e) => e.trim().toLowerCase())
+      recentLocalEntries.map(([e]) => e.trim().toLowerCase())
     );
     const knownPersonIds = new Set<string>(
-      Object.values(localHistory.sentEmails)
-        .map((v) => v.personId)
+      recentLocalEntries
+        .map(([, v]) => v.personId)
         .filter(Boolean)
     );
 
@@ -443,11 +452,21 @@ export async function fetchSheetState(options?: {
       const status = (row[1] || "").trim().toUpperCase();
       const email = (row[7] || "").trim().toLowerCase();
       const personId = (row[12] || "").trim();
-      if (email && status !== "FAILED") knownEmails.add(email);
-      if (personId && status !== "FAILED") knownPersonIds.add(personId);
+      const withinWindow = !sentDate || isWithinSlidingWindowDays(sentDate, now, 30);
+      if (email && status !== "FAILED" && withinWindow) knownEmails.add(email);
+      if (personId && status !== "FAILED" && withinWindow) knownPersonIds.add(personId);
       if (status === "SENT" && sentDate.startsWith(todayKey)) {
         sentTodayCount += 1;
       }
+    }
+
+    for (const row of archiveRows) {
+      const email = (row[0] || "").trim().toLowerCase();
+      const personId = (row[1] || "").trim();
+      const firstContacted = (row[3] || "").trim();
+      if (!isWithinSlidingWindowDays(firstContacted, now, 30)) continue;
+      if (email) knownEmails.add(email);
+      if (personId) knownPersonIds.add(personId);
     }
 
     for (const row of archiveRows) {
