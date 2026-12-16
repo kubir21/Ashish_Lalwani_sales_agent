@@ -67,17 +67,40 @@ export async function draftIntroEmailWithGemini(
 - Sign off with "Warm regards," followed by "${senderName}".`;
   }
 
+  const sizeTier = contact.companySizeTier ?? "unknown";
+  const sizeLabel =
+    sizeTier === "boutique"
+      ? `Boutique / Small (${contact.companySize ?? "1–50"} employees)`
+      : sizeTier === "mid_market"
+      ? `Mid-Market (${contact.companySize ?? "51–250"} employees)`
+      : sizeTier === "enterprise"
+      ? `Enterprise (${contact.companySize ?? "251+"} employees)`
+      : "Not specified";
+
+  const sizeRule =
+    sizeTier === "boutique"
+      ? "They lead a boutique/smaller firm — keep it founder-to-founder, nimble, and focused on high-conviction personal/client opportunities."
+      : sizeTier === "mid_market"
+      ? "They lead a growing mid-market firm — frame around scaling cross-border portfolio diversification, JV/investor appetite, and straight net yields."
+      : sizeTier === "enterprise"
+      ? "They are a senior leader at a large enterprise — keep it executive-brief, institutional-grade, and focused on Tier-1 Dubai developers and capital preservation."
+      : "Adapt naturally to their role and company context.";
+
   const prompt = `Write ONE concise, natural, peer-to-peer intro email from ${senderName} (Dubai real estate advisory) to the prospect below.
 
 PROSPECT DETAILS:
 - Greeting Name: ${cleanFirstName}
-- Title: ${contact.title}
+- Title / Post: ${contact.title}
 - Company: ${cleanCompanyName || contact.companyName}
+- Company Size: ${sizeLabel}
 - Industry: ${cleanIndustry || "Not specified"}
-- Location: ${[cleanCity, contact.country].filter(Boolean).join(", ") || "Global"}
+- Place / Location: ${[cleanCity, contact.country].filter(Boolean).join(", ") || "Global"}
 
 GEOGRAPHIC RULE:
 ${geoInstruction}
+
+SIZE & ROLE RULE:
+${sizeRule}
 
 ${angleGuidance}
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { selectBestEmail } from "../src/lib/outreach/apollo";
+import { classifyCompanySize, selectBestEmail } from "../src/lib/outreach/apollo";
 import {
   buildEmailHtml,
   buildRelevantBackupEmail,
@@ -539,6 +539,15 @@ async function run() {
   assert.equal(prunedCount, 1);
   assert.ok(slidingHistory.sentEmails["day29@example.com"]);
   assert.equal(slidingHistory.sentEmails["expired@example.com"], undefined);
+
+  // 15. Test real estate queries (Delhi, Mumbai, Bangalore) & companySizeTier classification
+  const parsedBlr = fallbackParseQuery("real estate companies in Bangalore");
+  assert.ok(parsedBlr.q_organization_keyword_tags.includes("real estate"));
+  assert.ok(parsedBlr.person_locations.includes("Bengaluru, India"));
+  assert.equal(classifyCompanySize(25), "boutique");
+  assert.equal(classifyCompanySize(120), "mid_market");
+  assert.equal(classifyCompanySize(500), "enterprise");
+  assert.equal(classifyCompanySize(null), "unknown");
 
   console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
 }

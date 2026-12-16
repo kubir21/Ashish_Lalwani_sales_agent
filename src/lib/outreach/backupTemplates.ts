@@ -305,6 +305,18 @@ export function buildRelevantBackupEmail(
   const c = classifyProspect(contact);
   const { archetype, geoSegment, cleanFirstName: firstName, cleanCompanyName: company, cleanCity: city, cleanIndustry: industry } = c;
   const isSelfAshish = senderName.toLowerCase().includes("ashish");
+  const sizeTier = contact.companySizeTier ?? "unknown";
+  const placeSuffix = city ? ` in ${city}` : "";
+  const sizeContext =
+    sizeTier === "boutique"
+      ? `leading a nimble team at ${company}${placeSuffix}`
+      : sizeTier === "mid_market"
+      ? `scaling ${company}${placeSuffix}`
+      : sizeTier === "enterprise"
+      ? `guiding ${company}${placeSuffix}`
+      : company
+      ? `at ${company}${placeSuffix}`
+      : placeSuffix.trim();
 
   if (archetype === "discreet_hni") {
     const intro = buildIntroLine(senderName, "team");

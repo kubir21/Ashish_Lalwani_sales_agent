@@ -254,7 +254,11 @@ function getDefaultTargetQueries(): string[] {
       .filter(Boolean);
     if (parsed.length > 0) return parsed;
   }
-  return ["tech industries in Delhi"];
+  return [
+    "real estate companies in Delhi",
+    "real estate companies in Mumbai",
+    "real estate companies in Bangalore",
+  ];
 }
 
 export function loadOutreachConfig(): OutreachTargetsConfig {

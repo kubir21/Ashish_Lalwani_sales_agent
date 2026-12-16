@@ -10,6 +10,8 @@ export interface ApolloSearchFilters {
 
 export type EmailType = "corporate" | "personal";
 
+export type CompanySizeTier = "boutique" | "mid_market" | "enterprise" | "unknown";
+
 export interface OutreachContact {
   personId: string;
   firstName: string;
@@ -27,6 +29,8 @@ export interface OutreachContact {
   companyDomain: string | null;
   industry: string | null;
   companyDescription: string | null;
+  companySize?: number | null;
+  companySizeTier?: CompanySizeTier;
 }
 
 export type OutreachAngle =

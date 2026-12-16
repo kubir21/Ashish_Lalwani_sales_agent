@@ -5,7 +5,14 @@ import {
   loadOutreachHistory,
   saveApolloPeopleCache,
 } from "./storage";
-import type { ApolloSearchFilters, EmailType, OutreachContact } from "./types";
+import type { ApolloSearchFilters, CompanySizeTier, EmailType, OutreachContact } from "./types";
+
+export function classifyCompanySize(size: number | null | undefined): CompanySizeTier {
+  if (typeof size !== "number" || !Number.isFinite(size) || size <= 0) return "unknown";
+  if (size <= 50) return "boutique";
+  if (size <= 250) return "mid_market";
+  return "enterprise";
+}
 
 const APOLLO_SEARCH_URL = "https://api.apollo.io/api/v1/mixed_people/api_search";
 const APOLLO_BULK_MATCH_URL = "https://api.apollo.io/api/v1/people/bulk_match";
@@ -43,6 +50,7 @@ interface ApolloBulkMatchPerson {
     website_url?: string;
     industry?: string;
     short_description?: string;
+    estimated_num_employees?: number;
   };
 }
 
@@ -189,6 +197,11 @@ function mapApolloRecord(raw: ApolloBulkMatchPerson, fallbackStub?: ApolloPerson
   const firstName = rawFirst || (combinedName ? combinedName.split(/\s+/)[0] : "");
 
   const org = raw.organization || fallbackStub?.organization;
+  const companySize =
+    typeof raw.organization?.estimated_num_employees === "number" &&
+    Number.isFinite(raw.organization.estimated_num_employees)
+      ? raw.organization.estimated_num_employees
+      : null;
 
   return {
     personId: String(raw.id || fallbackStub?.id || ""),
@@ -207,6 +220,8 @@ function mapApolloRecord(raw: ApolloBulkMatchPerson, fallbackStub?: ApolloPerson
     companyDomain: org?.primary_domain ?? null,
     industry: raw.organization?.industry ?? null,
     companyDescription: raw.organization?.short_description ?? null,
+    companySize,
+    companySizeTier: classifyCompanySize(companySize),
   };
 }
 
