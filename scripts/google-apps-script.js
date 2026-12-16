@@ -161,6 +161,18 @@ function doGet(e) {
       }
     }
 
+    var summaryLoggedToday = false;
+    var metricsLastRow = wb.metrics.getLastRow();
+    if (metricsLastRow > 1 && dateKey) {
+      var metricDates = wb.metrics.getRange(2, 1, metricsLastRow - 1, 1).getValues();
+      for (var m = 0; m < metricDates.length; m++) {
+        if (String(metricDates[m][0] || "").trim() === dateKey) {
+          summaryLoggedToday = true;
+          break;
+        }
+      }
+    }
+
     return jsonResponse_({
       ok: true,
       sheetUrl: wb.ss.getUrl(),
@@ -169,6 +181,7 @@ function doGet(e) {
       activeRowCount: activeCount,
       archivedRowCount: archivedCount,
       sentTodayCount: sentTodayCount,
+      summaryLoggedToday: summaryLoggedToday,
       cycleStartedAt: wb.props.getProperty("CYCLE_STARTED_AT")
     });
   } catch (err) {
