@@ -335,7 +335,7 @@ function doPost(e) {
  * Run `installVercelFiveMinuteTrigger()` once in Apps Script editor to have Google's servers
  * ping your Vercel `/api/outreach/cron` endpoint every 5 minutes (12-5 PM IST & 9 PM IST).
  */
-var VERCEL_PRODUCTION_URL = "https://ashish-portfolio-pi-liart.vercel.app";
+var VERCEL_PRODUCTION_URL = "https://ashishlalwanisalesagent.vercel.app";
 
 function pingVercelOutreachCron() {
   var now = new Date();
