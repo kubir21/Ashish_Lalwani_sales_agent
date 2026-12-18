@@ -21,7 +21,7 @@ Open `http://localhost:3000` (redirects to `/outreach`).
 ```bash
 npm test                                               # Run unit tests
 npm run build                                          # Production Next.js build
-npm run outreach -- --query "tech industries in Delhi" --limit 5 --dry-run
+npm run outreach -- --query "real estate companies in Delhi" --limit 5 --dry-run
 npm run outreach:summary                               # Send 9 PM IST summary report
 npm run outreach:daemon                                # Run local background daemon
 ```

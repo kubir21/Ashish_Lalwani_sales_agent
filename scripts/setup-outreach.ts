@@ -59,7 +59,7 @@ async function main() {
     console.log(`\nNext:`);
     console.log(`  1. Run dev server:   npm run dev`);
     console.log(`  2. Open Web Console: http://localhost:3000/outreach`);
-    console.log(`  3. Or run via CLI:   npm run outreach -- --query "tech industries in Delhi" --limit 5\n`);
+    console.log(`  3. Or run via CLI:   npm run outreach -- --query "real estate companies in Delhi" --limit 5\n`);
   } finally {
     rl.close();
   }

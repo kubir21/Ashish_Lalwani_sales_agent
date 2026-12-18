@@ -32,7 +32,7 @@ interface GSheetInfo {
 }
 
 export default function OutreachConsolePage() {
-  const [query, setQuery] = useState("tech industries in Delhi");
+  const [query, setQuery] = useState("real estate companies in Delhi");
   const [limit, setLimit] = useState(55);
   const [senderName, setSenderName] = useState("Alina");
   const [testEmailOverride, setTestEmailOverride] = useState("");
@@ -63,7 +63,7 @@ export default function OutreachConsolePage() {
   const [todayStats, setTodayStats] = useState<TodayStats | null>(null);
   const [gsheet, setGsheet] = useState<GSheetInfo | null>(null);
 
-  const [targetQueriesText, setTargetQueriesText] = useState("tech industries in Delhi");
+  const [targetQueriesText, setTargetQueriesText] = useState("real estate companies in Delhi");
   const [dailyTargetMin, setDailyTargetMin] = useState(50);
   const [dailyTargetMax, setDailyTargetMax] = useState(60);
   const [rotationMode, setRotationMode] = useState<SheetRotationMode>("archive_and_clear");
@@ -503,7 +503,7 @@ export default function OutreachConsolePage() {
                     rows={3}
                     value={targetQueriesText}
                     onChange={(e) => setTargetQueriesText(e.target.value)}
-                    placeholder={"tech industries in Delhi\nfintech founders in Mumbai\nmanufacturing CEOs in Pune"}
+                    placeholder={"real estate companies in Delhi\nreal estate companies in Mumbai\nreal estate companies in Bangalore"}
                   />
                 </label>
 
@@ -568,7 +568,7 @@ export default function OutreachConsolePage() {
               <input
                 type="text"
                 required
-                placeholder="e.g. tech industries in Delhi"
+                placeholder="e.g. real estate companies in Delhi"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />

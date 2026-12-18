@@ -45,7 +45,7 @@ async function main() {
   const query = getArg("--query") || getArg("-q");
   if (!query) {
     console.error(
-      'Usage: npm run outreach -- --query "tech industries in Delhi" [--limit 10] [--from "Alina"] [--test-email you@example.com] [--dry-run]'
+      'Usage: npm run outreach -- --query "real estate companies in Delhi" [--limit 10] [--from "Alina"] [--test-email you@example.com] [--dry-run]'
     );
     process.exit(1);
   }
