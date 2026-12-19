@@ -158,13 +158,15 @@ export default function OutreachConsolePage() {
     try {
       const res = await apiFetch("/api/outreach/summary", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ force: true }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Failed to send summary.");
       setStatusMessage(
-        `Daily Report sent to ${(data.recipients || []).join(", ")} (Companies Found: ${data.metrics?.companiesFound ?? 0}, Leads Emailed: ${data.metrics?.leadsEmailed ?? 0}).`
+        !data.sent
+          ? data.tooEarly
+            ? "Daily Report goes out once, at 9:00 PM IST. Nothing sent."
+            : "Today's Daily Report already went out. Nothing sent."
+          : `Daily Report sent to ${(data.recipients || []).join(", ")} (Companies Found: ${data.metrics?.companiesFound ?? 0}, Leads Emailed: ${data.metrics?.leadsEmailed ?? 0}).`
       );
       loadHistory();
     } catch (err) {

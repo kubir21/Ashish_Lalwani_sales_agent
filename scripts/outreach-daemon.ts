@@ -105,7 +105,7 @@ async function main() {
 
       // 4. Send Daily Summary Report at/after 9:00 PM IST once per day (+ Daily_Metrics sheet row)
       if (isSummaryTimeIST(now)) {
-        const summary = await sendDailySummaryReport({ force: false, now });
+        const summary = await sendDailySummaryReport({ now });
         if (summary.sent) {
           console.log(
             `[${ist.formattedTime}] [DAILY REPORT] Sent 9 PM summary to ${summary.recipients.join(", ")} (Companies Found: ${summary.metrics.companiesFound}, Leads Emailed: ${summary.metrics.leadsEmailed}/${summary.metrics.todaysTarget})`

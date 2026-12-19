@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   const inNinePmSlot = ist.hour === 21 && ist.minute < 15;
   // Never before 9 PM IST: a late-night ?summary=1 would log the new day and suppress its real report.
   if (isSummaryTimeIST(now) && (triggerSummaryParam || inNinePmSlot)) {
-    summaryResult = await sendDailySummaryReport({ force: false, now });
+    summaryResult = await sendDailySummaryReport({ now });
   }
 
   return NextResponse.json({

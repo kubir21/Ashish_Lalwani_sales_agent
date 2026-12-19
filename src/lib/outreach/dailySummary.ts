@@ -3,10 +3,9 @@ import {
   fetchSheetState,
   releaseDailySummary,
   getGoogleSheetPublicUrl,
-  syncDailyMetricsToGoogleSheet,
 } from "./gsheet";
 import { sendEmailViaProvider } from "./mailer";
-import { getISTParts, getTodaysSendTarget } from "./schedule";
+import { getISTParts, getTodaysSendTarget, isSummaryTimeIST } from "./schedule";
 import {
   getOrCreateDailyStats,
   loadOutreachConfig,
@@ -170,6 +169,7 @@ export function buildDailySummaryEmail(metrics: DailySummaryMetrics): {
 export interface SendDailySummaryResult {
   sent: boolean;
   alreadySent?: boolean;
+  tooEarly?: boolean;
   recipients: string[];
   metrics: DailySummaryMetrics;
 }
@@ -180,11 +180,9 @@ export interface SendDailySummaryResult {
  */
 export async function sendDailySummaryReport(options?: {
   recipients?: string[];
-  force?: boolean;
   now?: Date;
 }): Promise<SendDailySummaryResult> {
   const now = options?.now ?? new Date();
-  const force = Boolean(options?.force);
   const recipients =
     options?.recipients && options.recipients.length > 0
       ? options.recipients
@@ -209,7 +207,12 @@ export async function sendDailySummaryReport(options?: {
     sheetUrl: localMetrics.sheetUrl || sheetState.sheetUrl,
   };
 
-  if (!force && (metrics.summarySentAt || sheetState.summaryLoggedToday)) {
+  // One report per day, never before 9 PM IST. Holds for every caller: cron, dashboard, CLI.
+  if (!isSummaryTimeIST(now)) {
+    return { sent: false, tooEarly: true, recipients, metrics };
+  }
+
+  if (metrics.summarySentAt || sheetState.summaryLoggedToday) {
     return {
       sent: false,
       alreadySent: true,
@@ -226,9 +229,7 @@ export async function sendDailySummaryReport(options?: {
     sheetCleared: (metrics.sheetRotated ? "YES" : "NO") as "YES" | "NO",
   };
 
-  if (force) {
-    await syncDailyMetricsToGoogleSheet(metricRow);
-  } else if (!(await claimDailySummary(metricRow))) {
+  if (!(await claimDailySummary(metricRow))) {
     // Another tick/scheduler already claimed today's report: never send twice.
     return { sent: false, alreadySent: true, recipients, metrics };
   }
@@ -258,7 +259,7 @@ export async function sendDailySummaryReport(options?: {
   } catch (err) {
     // Nothing went out: free the claim so the next ping retries.
     // If some recipients already got it, keep the claim to avoid duplicate reports.
-    if (!force && deliveredCount === 0) {
+    if (deliveredCount === 0) {
       await releaseDailySummary(metricRow);
     }
     throw err;
