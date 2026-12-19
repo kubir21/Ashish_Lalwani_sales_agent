@@ -229,6 +229,10 @@ async function run() {
   assert.equal(isWithinSendWindowIST(new Date("2026-12-13T08:30:00Z"), false), true);
   assert.equal(isSummaryTimeIST(new Date("2026-12-09T15:29:00Z")), false);
   assert.equal(isSummaryTimeIST(new Date("2026-12-09T15:30:00Z")), true);
+  // 9:15 PM, 1:30 AM and 3:00 AM IST must never send
+  for (const odd of ["2026-12-09T15:45:00Z", "2026-12-09T20:00:00Z", "2026-12-09T21:30:00Z"]) {
+    assert.equal(isSummaryTimeIST(new Date(odd)), false, odd);
+  }
   assert.equal(getISTParts(new Date("2026-12-09T15:30:00Z")).dateKey, "2026-12-09");
 
   // 9. Test 50–60 daily target band & human send delay jitter

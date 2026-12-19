@@ -207,7 +207,7 @@ export async function sendDailySummaryReport(options?: {
     sheetUrl: localMetrics.sheetUrl || sheetState.sheetUrl,
   };
 
-  // One report per day, never before 9 PM IST. Holds for every caller: cron, dashboard, CLI.
+  // One report per day, only in the 9 PM IST slot. Holds for every caller: cron, dashboard, CLI.
   if (!isSummaryTimeIST(now)) {
     return { sent: false, tooEarly: true, recipients, metrics };
   }

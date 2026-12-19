@@ -19,7 +19,6 @@ export async function GET(req: NextRequest) {
   const now = new Date();
   const ist = getISTParts(now);
   const inWindow = isWithinSendWindowIST(now);
-  const triggerSummaryParam = req.nextUrl.searchParams.get("summary") === "1";
 
   // 1. Check 30-day Google Sheet clear / rotation
   const rotationResult = await checkAndRotateThirtyDayCycle({ now });
@@ -33,9 +32,8 @@ export async function GET(req: NextRequest) {
 
   // 3. Send 9:00 PM IST Daily Report (triggered by Vercel 9 PM cron or ?summary=1)
   let summaryResult = null;
-  const inNinePmSlot = ist.hour === 21 && ist.minute < 15;
-  // Never before 9 PM IST: a late-night ?summary=1 would log the new day and suppress its real report.
-  if (isSummaryTimeIST(now) && (triggerSummaryParam || inNinePmSlot)) {
+  // ?summary=1 cannot override the 9 PM slot.
+  if (isSummaryTimeIST(now)) {
     summaryResult = await sendDailySummaryReport({ now });
   }
 

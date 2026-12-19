@@ -92,11 +92,11 @@ export function isWithinSendWindowIST(
 }
 
 /**
- * Returns true if `now` is at or after 9:00 PM IST (21:00–23:59 IST) for today's summary check.
+ * Returns true only during 21:00–21:14 IST, the single slot in which the daily report may go out.
  */
 export function isSummaryTimeIST(now: Date = new Date()): boolean {
   const parts = getISTParts(now);
-  return parts.hour >= 21;
+  return parts.hour === 21 && parts.minute < 15;
 }
 
 export function getDailyTargetBounds(

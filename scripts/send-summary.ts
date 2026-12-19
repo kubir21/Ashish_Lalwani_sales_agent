@@ -48,7 +48,7 @@ async function main() {
   console.log("\n=== Sending Daily Summary Report (IST) ===");
   const res = await sendDailySummaryReport({ recipients });
   if (!res.sent) {
-    console.log(res.tooEarly ? "Not sent: before 9 PM IST." : "Not sent: today's report already went out.");
+    console.log(res.tooEarly ? "Not sent: outside the 9:00-9:15 PM IST slot." : "Not sent: today's report already went out.");
     return;
   }
   console.log(`Date:            ${res.metrics.formattedDate}`);
