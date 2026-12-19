@@ -11,7 +11,7 @@ import {
   cleanFirstName,
   validateDraftQuality,
 } from "../src/lib/outreach/backupTemplates";
-import { buildDailySummaryEmail } from "../src/lib/outreach/dailySummary";
+import { buildDailySummaryEmail, sendDailySummaryReport } from "../src/lib/outreach/dailySummary";
 import { draftIntroEmailWithGemini } from "../src/lib/outreach/drafter";
 import {
   buildSheetLeadRow,
@@ -579,6 +579,57 @@ async function run() {
   assert.ok(optDraft.bodyText.includes(OPT_OUT_LINE));
   assert.equal(optDraft.bodyText.split(OPT_OUT_LINE).length - 1, 1, "footer appears once in text");
   assert.ok(optDraft.bodyHtml.includes("unsubscribe"));
+
+  // 18. Daily summary is sent exactly once, even when ticks race
+  {
+    const keep = {
+      g: process.env.GSHEET_WEBHOOK_URL,
+      m: process.env.GMAIL_WEBHOOK_URL,
+      r: process.env.SUMMARY_RECIPIENT_EMAILS,
+    };
+    const realFetch = globalThis.fetch;
+    let claims = 0;
+    let relaySends = 0;
+    process.env.GSHEET_WEBHOOK_URL = "https://script.google.com/macros/s/summary-mock/exec";
+    process.env.GMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/relay-mock/exec";
+    process.env.SUMMARY_RECIPIENT_EMAILS = "a@example.com,b@example.com";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200 });
+      if (url.includes("relay-mock")) {
+        relaySends++;
+        return json({ ok: true });
+      }
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        if (body.action === "claim_summary") return json({ ok: true, claimed: claims++ === 0 });
+        return json({ ok: true });
+      }
+      // state read: always "not logged yet" to simulate two ticks reading before either claims
+      return json({ ok: true, knownEmails: [], knownPersonIds: [], summaryLoggedToday: false, sentTodayCount: 0 });
+    }) as typeof fetch;
+    try {
+      const when = new Date("2026-01-05T15:30:00Z");
+      const results = await Promise.all([
+        sendDailySummaryReport({ now: when }),
+        sendDailySummaryReport({ now: when }),
+        sendDailySummaryReport({ now: when }),
+      ]);
+      assert.equal(results.filter((r) => r.sent).length, 1, "exactly one tick sends");
+      assert.equal(results.filter((r) => r.alreadySent).length, 2);
+      assert.equal(relaySends, 2, "2 recipients emailed once each, never duplicated");
+    } finally {
+      globalThis.fetch = realFetch;
+      for (const [k, v] of [
+        ["GSHEET_WEBHOOK_URL", keep.g],
+        ["GMAIL_WEBHOOK_URL", keep.m],
+        ["SUMMARY_RECIPIENT_EMAILS", keep.r],
+      ] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }
 
   console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
 }

@@ -303,6 +303,47 @@ function doPost(e) {
       return jsonResponse_({ ok: true, claimed: true });
     }
 
+    if (action === "claim_summary") {
+      // Atomic once-per-day summary claim (document lock held). First caller wins.
+      var sm = body.metric || {};
+      var smDate = String(sm.dateIst || "").trim();
+      if (!smDate) {
+        return jsonResponse_({ ok: false, error: "claim_summary requires metric.dateIst" });
+      }
+      var smLast = wb.metrics.getLastRow();
+      if (smLast > 1) {
+        var smDates = wb.metrics.getRange(2, 1, smLast - 1, 1).getValues();
+        for (var sd = 0; sd < smDates.length; sd++) {
+          if (String(smDates[sd][0] || "").trim() === smDate) {
+            return jsonResponse_({ ok: true, claimed: false });
+          }
+        }
+      }
+      wb.metrics.appendRow([
+        smDate,
+        Number(sm.target || 0),
+        Number(sm.companiesFound || 0),
+        Number(sm.leadsEmailed || 0),
+        sm.sheetCleared || "NO"
+      ]);
+      return jsonResponse_({ ok: true, claimed: true });
+    }
+
+    if (action === "release_summary") {
+      // Undo a claim when the report email failed before anything was sent, so the next ping retries.
+      var relDate = String((body.metric && body.metric.dateIst) || "").trim();
+      var relLast = wb.metrics.getLastRow();
+      if (relDate && relLast > 1) {
+        var relDates = wb.metrics.getRange(2, 1, relLast - 1, 1).getValues();
+        for (var rd = relDates.length - 1; rd >= 0; rd--) {
+          if (String(relDates[rd][0] || "").trim() === relDate) {
+            wb.metrics.deleteRow(rd + 2);
+          }
+        }
+      }
+      return jsonResponse_({ ok: true });
+    }
+
     if (action === "set_config") {
       var cfg = body.config || {};
       wb.props.setProperty("OUTREACH_CONFIG", JSON.stringify({

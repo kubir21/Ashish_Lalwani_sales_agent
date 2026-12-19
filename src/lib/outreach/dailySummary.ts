@@ -1,5 +1,7 @@
 import {
+  claimDailySummary,
   fetchSheetState,
+  releaseDailySummary,
   getGoogleSheetPublicUrl,
   syncDailyMetricsToGoogleSheet,
 } from "./gsheet";
@@ -217,13 +219,20 @@ export async function sendDailySummaryReport(options?: {
     };
   }
 
-  await syncDailyMetricsToGoogleSheet({
+  const metricRow = {
     dateIst: metrics.dateKey,
     target: metrics.todaysTarget,
     companiesFound: metrics.companiesFound,
     leadsEmailed: metrics.leadsEmailed,
-    sheetCleared: metrics.sheetRotated ? "YES" : "NO",
-  });
+    sheetCleared: (metrics.sheetRotated ? "YES" : "NO") as "YES" | "NO",
+  };
+
+  if (force) {
+    await syncDailyMetricsToGoogleSheet(metricRow);
+  } else if (!(await claimDailySummary(metricRow))) {
+    // Another tick/scheduler already claimed today's report: never send twice.
+    return { sent: false, alreadySent: true, recipients, metrics };
+  }
 
   const { subject, bodyText, bodyHtml } = buildDailySummaryEmail(metrics);
   const senderName = (process.env.OUTREACH_SENDER_NAME || "Alina").trim();
@@ -233,16 +242,27 @@ export async function sendDailySummaryReport(options?: {
     "alina@vibgyorrealestate.com"
   ).trim();
 
-  for (const recipient of recipients) {
-    await sendEmailViaProvider({
-      toEmail: recipient,
-      toName: recipient.split("@")[0],
-      subject,
-      bodyText,
-      bodyHtml,
-      senderName,
-      senderEmail,
-    });
+  let deliveredCount = 0;
+  try {
+    for (const recipient of recipients) {
+      await sendEmailViaProvider({
+        toEmail: recipient,
+        toName: recipient.split("@")[0],
+        subject,
+        bodyText,
+        bodyHtml,
+        senderName,
+        senderEmail,
+      });
+      deliveredCount++;
+    }
+  } catch (err) {
+    // Nothing went out: free the claim so the next ping retries.
+    // If some recipients already got it, keep the claim to avoid duplicate reports.
+    if (!force && deliveredCount === 0) {
+      await releaseDailySummary(metricRow);
+    }
+    throw err;
   }
 
   const history = loadOutreachHistory();

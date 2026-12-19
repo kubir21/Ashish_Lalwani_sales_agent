@@ -682,6 +682,44 @@ export async function pushConfigToSheet(config: OutreachTargetsConfig): Promise<
   }
 }
 
+async function postSummaryAction(
+  action: "claim_summary" | "release_summary",
+  metric: SheetDailyMetricRow
+): Promise<{ claimed: boolean }> {
+  const res = await fetch(process.env.GSHEET_WEBHOOK_URL!.trim(), {
+    method: "POST",
+    redirect: "follow",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action, metric }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
+  const payload = (await res.json()) as { ok?: boolean; claimed?: boolean; error?: string };
+  if (payload.ok === false) throw new Error(payload.error || `${action} returned ok=false`);
+  invalidateSheetCache();
+  return { claimed: payload.claimed !== false };
+}
+
+/**
+ * Atomically claims today's daily report (first caller wins, under the Apps Script lock).
+ * Non-webhook modes have no shared lock and always return claimed:true.
+ * Errors propagate so the caller does not send without a claim.
+ */
+export async function claimDailySummary(metric: SheetDailyMetricRow): Promise<boolean> {
+  if (getGoogleSheetMode() !== "webhook") return true;
+  return (await postSummaryAction("claim_summary", metric)).claimed;
+}
+
+/** Releases a claim so a later ping can retry (only used when nothing was emailed). */
+export async function releaseDailySummary(metric: SheetDailyMetricRow): Promise<void> {
+  if (getGoogleSheetMode() !== "webhook") return;
+  try {
+    await postSummaryAction("release_summary", metric);
+  } catch {
+    // best effort
+  }
+}
+
 export async function syncDailyMetricsToGoogleSheet(
   metric: SheetDailyMetricRow
 ): Promise<{ synced: boolean; error?: string }> {
