@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { classifyCompanySize, selectBestEmail } from "../src/lib/outreach/apollo";
+import { classifyCompanySize, emailMatchesName, selectBestEmail } from "../src/lib/outreach/apollo";
 import { isAuthorized } from "../src/lib/outreach/auth";
 import {
   buildEmailHtml,
@@ -641,6 +641,13 @@ async function run() {
       }
     }
   }
+
+  // Wrong-person addresses are rejected, normal corporate patterns pass
+  for (const [email, name] of [["anuj.kr@x.com","Anuj Kr"],["rkalyan@x.com","Rajesh Kalyan"],["yasin@x.net","Ozair Yasin"],["rk@x.com","Rajesh Kalyan"]]) {
+    assert.equal(emailMatchesName(email, name), true, email);
+  }
+  assert.equal(emailMatchesName("katy.scheepers@eskom.co.za", "Govind Sadnani"), false);
+  assert.equal(emailMatchesName("sudarsan@aratt.in", "CA Shanmugam"), false);
 
   console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
 }

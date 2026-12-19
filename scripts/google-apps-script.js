@@ -125,6 +125,14 @@ function isWithinLast30Days_(dateStr, nowMs) {
   return (nowMs - ms) < 30 * 86400000;
 }
 
+// Sheets turns "2026-12-19" into a Date cell: convert back before comparing day keys.
+function dayKey_(wb, value) {
+  if (Object.prototype.toString.call(value) === "[object Date]") {
+    return Utilities.formatDate(value, wb.ss.getSpreadsheetTimeZone(), "yyyy-MM-dd");
+  }
+  return String(value || "").trim().slice(0, 10);
+}
+
 function readSuppressed_(wb) {
   var out = [];
   var last = wb.suppress.getLastRow();
@@ -176,6 +184,7 @@ function doGet(e) {
     var knownEmailsMap = {};
     var knownPersonIdsMap = {};
     var sentTodayCount = 0;
+    var companiesToday = {};
 
     var activeLastRow = wb.active.getLastRow();
     var activeCount = Math.max(0, activeLastRow - 1);
@@ -191,6 +200,8 @@ function doGet(e) {
         if (pid && status !== "FAILED") knownPersonIdsMap[pid] = true;
         if (status === "SENT" && dateKey && sentDate.indexOf(dateKey) === 0) {
           sentTodayCount++;
+          var company = String(row[5] || "").trim().toLowerCase();
+          if (company) companiesToday[company] = true;
         }
       }
     }
@@ -220,7 +231,7 @@ function doGet(e) {
     if (metricsLastRow > 1 && dateKey) {
       var metricDates = wb.metrics.getRange(2, 1, metricsLastRow - 1, 1).getValues();
       for (var m = 0; m < metricDates.length; m++) {
-        if (String(metricDates[m][0] || "").trim() === dateKey) {
+        if (dayKey_(wb, metricDates[m][0]) === dateKey) {
           summaryLoggedToday = true;
           break;
         }
@@ -235,6 +246,7 @@ function doGet(e) {
       activeRowCount: activeCount,
       archivedRowCount: archivedCount,
       sentTodayCount: sentTodayCount,
+      companiesTodayCount: Object.keys(companiesToday).length,
       summaryLoggedToday: summaryLoggedToday,
       cycleStartedAt: wb.props.getProperty("CYCLE_STARTED_AT"),
       config: readConfig_(wb)
@@ -314,7 +326,7 @@ function doPost(e) {
       if (smLast > 1) {
         var smDates = wb.metrics.getRange(2, 1, smLast - 1, 1).getValues();
         for (var sd = 0; sd < smDates.length; sd++) {
-          if (String(smDates[sd][0] || "").trim() === smDate) {
+          if (dayKey_(wb, smDates[sd][0]) === smDate) {
             return jsonResponse_({ ok: true, claimed: false });
           }
         }
@@ -336,7 +348,7 @@ function doPost(e) {
       if (relDate && relLast > 1) {
         var relDates = wb.metrics.getRange(2, 1, relLast - 1, 1).getValues();
         for (var rd = relDates.length - 1; rd >= 0; rd--) {
-          if (String(relDates[rd][0] || "").trim() === relDate) {
+          if (dayKey_(wb, relDates[rd][0]) === relDate) {
             wb.metrics.deleteRow(rd + 2);
           }
         }
@@ -419,7 +431,7 @@ function doPost(e) {
       if (mLast > 1 && m.dateIst) {
         var dates = wb.metrics.getRange(2, 1, mLast - 1, 1).getValues();
         for (var d = 0; d < dates.length; d++) {
-          if (String(dates[d][0] || "").trim() === String(m.dateIst).trim()) {
+          if (dayKey_(wb, dates[d][0]) === String(m.dateIst).trim()) {
             wb.metrics.getRange(d + 2, 1, 1, METRICS_HEADERS.length).setValues([metricCells]);
             updated = true;
             break;

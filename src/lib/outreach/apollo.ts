@@ -75,6 +75,19 @@ export function selectBestEmail(
   return { email: null, emailType: null };
 }
 
+/**
+ * Apollo sometimes returns a colleague's address. Accept only if the local part carries
+ * a name token, or looks like initials.
+ * ponytail: heuristic; nickname-only addresses get skipped (a lost lead, never a wrong recipient).
+ */
+export function emailMatchesName(email: string, fullName: string): boolean {
+  const local = email.split("@")[0].toLowerCase().replace(/[^a-z]/g, "");
+  const tokens = fullName.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  if (!local || tokens.length === 0) return false;
+  if (tokens.some((t) => t.length >= 3 && (local.includes(t) || (local.length >= 3 && t.startsWith(local))))) return true;
+  return local.length <= 4 && local.startsWith(tokens[0][0]);
+}
+
 function buildSearchPayload(filters: ApolloSearchFilters, page: number, perPage: number, relaxed: boolean) {
   const payload: Record<string, unknown> = {
     page,
@@ -130,13 +143,15 @@ export async function searchApolloPeople(
   externalKnown?: ExternalKnownDedupe
 ): Promise<ApolloPersonStub[]> {
   const perPage = Math.min(100, Math.max(25, limit * 2));
+  // A tick asks for 1 lead: keep spares in case the first ones have no usable email.
+  const wanted = Math.max(25, limit * 2);
   const collected: ApolloPersonStub[] = [];
   const seenIds = new Set<string>();
   const cache = loadApolloPeopleCache();
   const history = loadOutreachHistory();
 
   async function runPass(relaxed: boolean, maxPages: number) {
-    for (let page = 1; page <= maxPages && collected.length < limit * 2; page++) {
+    for (let page = 1; page <= maxPages && collected.length < wanted; page++) {
       const payload = buildSearchPayload(filters, page, perPage, relaxed);
       const res = await fetch(APOLLO_SEARCH_URL, {
         method: "POST",
@@ -180,12 +195,12 @@ export async function searchApolloPeople(
     }
   }
 
-  await runPass(false, 4);
+  await runPass(false, 40);
   if (collected.length < limit) {
-    await runPass(true, 3);
+    await runPass(true, 20);
   }
 
-  return collected.slice(0, Math.max(limit * 2, limit));
+  return collected.slice(0, wanted);
 }
 
 function mapApolloRecord(raw: ApolloBulkMatchPerson, fallbackStub?: ApolloPersonStub): OutreachContact {
@@ -255,10 +270,11 @@ export async function unlockApolloEmails(
   }
 
   // Unlock in batches of 10 until we reach `limit` deliverable emails or exhaust candidates
-  for (let i = 0; i < toUnlock.length && contacts.length < limit; i += 10) {
+  for (let i = 0, step = 0; i < toUnlock.length && contacts.length < limit; i += step) {
     const remainingNeeded = limit - contacts.length;
     const batchSize = Math.min(10, Math.max(remainingNeeded, Math.min(10, remainingNeeded + 3)));
     const batch = toUnlock.slice(i, i + batchSize);
+    step = batch.length;
     const res = await fetch(APOLLO_BULK_MATCH_URL, {
       method: "POST",
       headers: {
@@ -290,6 +306,7 @@ export async function unlockApolloEmails(
       if (mapped.personId) {
         cache[mapped.personId] = mapped;
       }
+      if (mapped.email && !emailMatchesName(mapped.email, mapped.fullName)) mapped.email = null;
       if (mapped.email && contacts.length < limit) {
         contacts.push(mapped);
       }

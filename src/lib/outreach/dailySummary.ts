@@ -196,12 +196,11 @@ export async function sendDailySummaryReport(options?: {
     localMetrics.leadsEmailed,
     sheetState.sentTodayCount
   );
-  const effectiveCompaniesFound =
-    localMetrics.companiesFound > 0
-      ? localMetrics.companiesFound
-      : sheetState.companiesTodayCount && sheetState.companiesTodayCount > 0
-      ? sheetState.companiesTodayCount
-      : effectiveLeadsEmailed;
+  // Local disk is partial on Vercel: the sheet count wins when it is larger.
+  const effectiveCompaniesFound = Math.max(
+    localMetrics.companiesFound,
+    sheetState.companiesTodayCount ?? effectiveLeadsEmailed
+  );
 
   const metrics: DailySummaryMetrics = {
     ...localMetrics,

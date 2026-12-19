@@ -827,7 +827,9 @@ export async function runStatelessCloudSendTick(
     };
   }
 
-  const queryUsed = config.targetQueries[sentToday % config.targetQueries.length];
+  // Rotate by time, not by send count, so one exhausted query cannot stall the whole day.
+  const tick = Math.floor(now.getTime() / 300_000);
+  const queryUsed = config.targetQueries[tick % config.targetQueries.length];
   const summary = await runOneStepOutreach({
     query: queryUsed,
     limit: 1,
