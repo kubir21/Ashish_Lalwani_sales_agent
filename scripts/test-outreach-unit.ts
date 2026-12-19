@@ -36,7 +36,9 @@ import {
 import {
   isAlreadySentEmail,
   isJunkOrInvalidEmail,
+  loadOutreachHistory,
   pruneExpiredSentEmails,
+  saveOutreachHistory,
   type OutreachHistoryStore,
 } from "../src/lib/outreach/storage";
 import type { OutreachContact, SheetLeadRow } from "../src/lib/outreach/types";
@@ -588,6 +590,7 @@ async function run() {
       r: process.env.SUMMARY_RECIPIENT_EMAILS,
     };
     const realFetch = globalThis.fetch;
+    let summaryTestDateKey = "";
     let claims = 0;
     let relaySends = 0;
     process.env.GSHEET_WEBHOOK_URL = "https://script.google.com/macros/s/summary-mock/exec";
@@ -609,7 +612,10 @@ async function run() {
       return json({ ok: true, knownEmails: [], knownPersonIds: [], summaryLoggedToday: false, sentTodayCount: 0 });
     }) as typeof fetch;
     try {
-      const when = new Date("2026-01-05T15:30:00Z");
+      // Unique past date per run: summary state is persisted locally, so a fixed date would
+      // look "already sent" on the second run. Removed again in finally.
+      const when = new Date(Date.UTC(2000, 0, 1 + Math.floor(Math.random() * 6000), 15, 30));
+      summaryTestDateKey = getISTParts(when).dateKey;
       const results = await Promise.all([
         sendDailySummaryReport({ now: when }),
         sendDailySummaryReport({ now: when }),
@@ -620,6 +626,11 @@ async function run() {
       assert.equal(relaySends, 2, "2 recipients emailed once each, never duplicated");
     } finally {
       globalThis.fetch = realFetch;
+      if (summaryTestDateKey) {
+        const h = loadOutreachHistory();
+        delete h.dailyStats[summaryTestDateKey];
+        saveOutreachHistory(h);
+      }
       for (const [k, v] of [
         ["GSHEET_WEBHOOK_URL", keep.g],
         ["GMAIL_WEBHOOK_URL", keep.m],
