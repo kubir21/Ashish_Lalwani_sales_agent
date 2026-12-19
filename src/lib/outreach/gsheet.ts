@@ -8,6 +8,7 @@ import type {
   SheetLeadRow,
   SheetRotationMode,
   SheetSyncState,
+  OutreachTargetsConfig,
 } from "./types";
 
 export const ACTIVE_TAB_NAME = "Active_Outreach";
@@ -366,6 +367,7 @@ export async function fetchSheetState(options?: {
         companiesTodayCount?: number;
         summaryLoggedToday?: boolean;
         cycleStartedAt?: string;
+        config?: Partial<OutreachTargetsConfig> | null;
         error?: string;
       };
 
@@ -378,8 +380,22 @@ export async function fetchSheetState(options?: {
           ? payload.cycleStartedAt
           : config.cycleStartedAt;
 
+      // The sheet is the durable store (Vercel disk is ephemeral): adopt its saved config.
+      const remote = payload.config;
+      let configChanged = false;
       if (effectiveCycleStart !== config.cycleStartedAt) {
         config.cycleStartedAt = effectiveCycleStart;
+        configChanged = true;
+      }
+      if (remote && Array.isArray(remote.targetQueries) && remote.targetQueries.length > 0) {
+        config.targetQueries = remote.targetQueries;
+        if (typeof remote.nextQueryIndex === "number") config.nextQueryIndex = remote.nextQueryIndex;
+        if (typeof remote.dailyTargetMin === "number") config.dailyTargetMin = remote.dailyTargetMin;
+        if (typeof remote.dailyTargetMax === "number") config.dailyTargetMax = remote.dailyTargetMax;
+        if (remote.rotationMode) config.rotationMode = remote.rotationMode;
+        configChanged = true;
+      }
+      if (configChanged) {
         saveOutreachConfig(config);
       }
 
@@ -605,6 +621,64 @@ export async function syncRowsToGoogleSheet(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { synced: false, count: 0, error: message };
+  }
+}
+
+/**
+ * Atomically claims an address for sending (Apps Script holds a document lock),
+ * so overlapping ticks or schedulers can never email the same person twice.
+ * Returns claimed:true when sheet mode is not webhook (no shared lock available)
+ * Network or webhook errors return claimed:false (fail closed).
+ */
+export async function claimEmailInSheet(
+  row: SheetLeadRow
+): Promise<{ claimed: boolean; reason?: string }> {
+  if (getGoogleSheetMode() !== "webhook") {
+    return { claimed: true };
+  }
+
+  try {
+    const res = await fetch(process.env.GSHEET_WEBHOOK_URL!.trim(), {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "claim_email", row }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
+    const payload = (await res.json()) as { ok?: boolean; claimed?: boolean; reason?: string; error?: string };
+    if (payload.ok === false) throw new Error(payload.error || "claim_email returned ok=false");
+    invalidateSheetCache();
+    return { claimed: payload.claimed !== false, reason: payload.reason };
+  } catch (err) {
+    // Fail closed: never send when the lock could not be taken.
+    return { claimed: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Persists target queries / query index / daily bounds in the sheet webhook (survives Vercel cold starts). */
+export async function pushConfigToSheet(config: OutreachTargetsConfig): Promise<void> {
+  if (getGoogleSheetMode() !== "webhook") return;
+  try {
+    await fetch(process.env.GSHEET_WEBHOOK_URL!.trim(), {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "set_config",
+        config: {
+          targetQueries: config.targetQueries,
+          nextQueryIndex: config.nextQueryIndex,
+          dailyTargetMin: config.dailyTargetMin,
+          dailyTargetMax: config.dailyTargetMax,
+          rotationMode: config.rotationMode,
+        },
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    invalidateSheetCache();
+  } catch {
+    // best effort: local copy still applies for this instance
   }
 }
 

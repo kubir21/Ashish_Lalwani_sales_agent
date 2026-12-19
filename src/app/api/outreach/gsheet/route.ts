@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAuthorized } from "@/lib/outreach/auth";
 import {
   fetchSheetState,
   getGoogleSheetMode,
@@ -17,11 +18,7 @@ import type { SheetLeadRow, SheetRotationMode } from "@/lib/outreach/types";
 
 export const runtime = "nodejs";
 
-function checkAccess(req: NextRequest): boolean {
-  const accessKey = process.env.OUTREACH_ACCESS_KEY?.trim();
-  if (!accessKey) return true;
-  return req.headers.get("x-outreach-key")?.trim() === accessKey;
-}
+const checkAccess = (req: NextRequest) => isAuthorized(req);
 
 export async function GET(req: NextRequest) {
   if (!checkAccess(req)) {

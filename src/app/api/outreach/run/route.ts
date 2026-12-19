@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { isAuthorized, UNAUTHORIZED_BODY } from "@/lib/outreach/auth";
 import { runOneStepOutreach } from "@/lib/outreach/pipeline";
 import type { OutreachStreamEvent } from "@/lib/outreach/types";
 
@@ -6,12 +7,8 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
-  const accessKey = process.env.OUTREACH_ACCESS_KEY?.trim();
-  if (accessKey) {
-    const provided = req.headers.get("x-outreach-key")?.trim();
-    if (provided !== accessKey) {
-      return Response.json({ error: "Unauthorized outreach access." }, { status: 401 });
-    }
+  if (!isAuthorized(req)) {
+    return Response.json(UNAUTHORIZED_BODY, { status: 401 });
   }
 
   let body: Record<string, unknown>;

@@ -12,8 +12,10 @@
  * 3. Click "Deploy" -> "New deployment" -> gear icon -> "Web app":
  *      - Execute as: "Me (alina@vibgyorrealestate.com)"
  *      - Who has access: "Anyone"
- * 4. Authorize once and copy the Web App URL (`https://script.google.com/macros/s/.../exec`).
- * 5. Add to `.env.local`:
+ * 4. Project Settings -> Script Properties -> add RELAY_SECRET (any long random string;
+ *    use the same value as GMAIL_WEBHOOK_SECRET in Vercel / .env.local). Requests without it are refused.
+ * 5. Authorize once and copy the Web App URL (`https://script.google.com/macros/s/.../exec`).
+ * 6. Add to `.env.local`:
  *      GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/.../exec
  *
  * Sends over HTTPS port 443 so campus/office/hotel Wi-Fi SMTP blocks never stop Alina!
@@ -28,6 +30,12 @@ function jsonOut_(obj) {
 function doPost(e) {
   try {
     var payload = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : "{}");
+    // Shared-secret check: set Script Property RELAY_SECRET (= GMAIL_WEBHOOK_SECRET in Vercel).
+    var relaySecret = PropertiesService.getScriptProperties().getProperty("RELAY_SECRET");
+    if (!relaySecret || String(payload.secret || "") !== relaySecret) {
+      return jsonOut_({ ok: false, error: "Unauthorized relay request" });
+    }
+
     var activeEmail = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
     var expected = String(payload.expectedSender || "").trim().toLowerCase();
 

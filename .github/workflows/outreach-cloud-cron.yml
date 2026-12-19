@@ -1,15 +1,8 @@
-name: Outreach 24-7 Cloud Scheduler (12-5 PM IST & 9 PM IST)
+name: Outreach manual trigger (scheduler moved to Apps Script)
 
 on:
-  schedule:
-    # 12:00 PM - 12:55 PM IST (06:30 - 06:55 UTC), Mon-Sat
-    - cron: "30,35,40,45,50,55 6 * * 1-6"
-    # 01:00 PM - 04:25 PM IST (07:00 - 10:55 UTC), Mon-Sat
-    - cron: "*/5 7-10 * * 1-6"
-    # 04:30 PM - 04:55 PM IST (11:00 - 11:25 UTC), Mon-Sat
-    - cron: "0,5,10,15,20,25 11 * * 1-6"
-    # 09:00 PM IST Daily Summary Report (15:30 UTC), Daily
-    - cron: "30 15 * * *"
+  # No schedule: GitHub throttles cron to a few runs a day. The 5-minute pinger is the
+  # Apps Script trigger (installVercelFiveMinuteTrigger in scripts/google-apps-script.js).
   workflow_dispatch:
     inputs:
       force_summary:
@@ -34,7 +27,7 @@ jobs:
           fi
 
           ENDPOINT="${BASE_URL}/api/outreach/cron"
-          if [ "${{ github.event.schedule }}" = "30 15 * * *" ] || [ "${{ inputs.force_summary }}" = "true" ]; then
+          if [ "${{ inputs.force_summary }}" = "true" ]; then
             ENDPOINT="${ENDPOINT}?summary=1"
           fi
 

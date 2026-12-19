@@ -1,6 +1,10 @@
 import { GoogleGenAI, type GenerateContentParameters, type GenerateContentResponse } from "@google/genai";
 
-const MODEL_CHAIN = ["gemini-2.5-flash", "gemini-3.8-flash"] as const;
+// Override with GEMINI_MODELS="modelA,modelB" (tried in order).
+const MODEL_CHAIN: string[] = (process.env.GEMINI_MODELS || "gemini-2.5-flash,gemini-2.5-flash-lite")
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
 
 // Tracks temporary cooldowns per model when quota (429) or repeated 503/timeouts occur
 const modelCooldownUntil = new Map<string, number>();

@@ -4,6 +4,7 @@ import {
   buildRelevantBackupEmail,
   classifyProspect,
   validateDraftQuality,
+  withOptOut,
 } from "./backupTemplates";
 import { generateWithRetry } from "./geminiHelper";
 import type { DraftedIntroEmail, OutreachContact } from "./types";
@@ -148,12 +149,12 @@ STRICT RULES:
     if (/^(hi|hello|dear)\b/i.test(lines[0] || "")) {
       lines[0] = `Hi ${cleanFirstName},`;
     }
-    const bodyText = lines.join("\n").trim();
+    const coreText = lines.join("\n").trim();
 
     return {
       subject,
-      bodyText,
-      bodyHtml: buildEmailHtml(bodyText, senderName),
+      bodyText: withOptOut(coreText),
+      bodyHtml: buildEmailHtml(coreText, senderName),
       angle: archetype,
       draftSource: "gemini",
     };

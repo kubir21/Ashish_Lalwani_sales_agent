@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAuthorized, UNAUTHORIZED_BODY } from "@/lib/outreach/auth";
 import { sendDailySummaryReport } from "@/lib/outreach/dailySummary";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  const accessKey = process.env.OUTREACH_ACCESS_KEY?.trim();
-  if (accessKey) {
-    const provided = req.headers.get("x-outreach-key")?.trim();
-    if (provided !== accessKey) {
-      return NextResponse.json({ error: "Unauthorized outreach access." }, { status: 401 });
-    }
+  if (!isAuthorized(req)) {
+    return NextResponse.json(UNAUTHORIZED_BODY, { status: 401 });
   }
 
   let recipients: string[] | undefined;

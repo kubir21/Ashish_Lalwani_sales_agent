@@ -224,6 +224,15 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+export const OPT_OUT_LINE =
+  "If this isn't relevant, just reply with \"unsubscribe\" and I won't contact you again.";
+
+/** Appends the opt-out line to a plain-text body (idempotent). */
+export function withOptOut(bodyText: string): string {
+  const trimmed = bodyText.trim();
+  return trimmed.includes(OPT_OUT_LINE) ? trimmed : `${trimmed}\n\n${OPT_OUT_LINE}`;
+}
+
 /**
  * Converts plain-text drafted email into clean HTML with clickable ashishlalwani.com link
  * and a refined executive signature block for the sender.
@@ -268,6 +277,7 @@ export function buildEmailHtml(bodyText: string, senderName: string): string {
         </td>
       </tr>
     </table>
+    <p style="margin: 16px 0 0 0; font-size: 11px; color: #94a3b8;">${escapeHtml(OPT_OUT_LINE)}</p>
   </div>
 </body>
 </html>`;
@@ -298,7 +308,7 @@ function buildGeoInvestorSentence(geo: GeoSegment, city: string | null): string 
  * Deterministic, role- and geography-matched backup email builder.
  * Guarantees every outbound email stays relevant and well-structured even if Gemini is unavailable.
  */
-export function buildRelevantBackupEmail(
+function buildBackupEmailCore(
   contact: OutreachContact,
   senderName: string
 ): DraftedIntroEmail {
@@ -473,6 +483,14 @@ ${senderName}`;
  * Validates Gemini-generated drafts before sending.
  * Rejects unfilled placeholders, wrong/missing greetings, or malformed length.
  */
+export function buildRelevantBackupEmail(
+  contact: OutreachContact,
+  senderName: string
+): DraftedIntroEmail {
+  const draft = buildBackupEmailCore(contact, senderName);
+  return { ...draft, bodyText: withOptOut(draft.bodyText) };
+}
+
 export function validateDraftQuality(
   draft: { subject?: string; bodyText?: string },
   contact: OutreachContact

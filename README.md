@@ -26,11 +26,13 @@ npm run outreach:summary                               # Send 9 PM IST summary r
 npm run outreach:daemon                                # Run local background daemon
 ```
 
-## Vercel & GitHub Actions Deployment
+## Deployment & Scheduling
 
-1. Push this repository to GitHub.
-2. Import the repository into a new Vercel project and add the environment variables listed in `.env.example`.
-3. In GitHub → **Settings → Secrets and variables → Actions**:
-   - Add a **Variable** `VERCEL_APP_URL` set to your new Vercel deployment URL (e.g. `https://your-project.vercel.app`).
-   - Optionally add a **Secret** `CRON_SECRET` matching the `CRON_SECRET` env var in Vercel.
-4. Disable the old `.github/workflows/outreach-cloud-cron.yml` and `vercel.json` cron in the portfolio repository to avoid duplicate sends.
+1. Push this repository to GitHub and import it into Vercel. Add the variables from `.env.example`.
+2. **Secrets (required — all API routes fail closed in production):**
+   - `OUTREACH_ACCESS_KEY` — the dashboard asks for it once (stored in the browser).
+   - `CRON_SECRET` — Bearer token for the cron endpoint.
+3. **Scheduler:** Google Apps Script is the only 5-minute pinger. In the Sheet's Apps Script project paste `scripts/google-apps-script.js`, add Script Property `CRON_SECRET` (same value as Vercel), redeploy the web app, then run `installVercelFiveMinuteTrigger` once. Vercel cron only fires the 9 PM IST summary. The GitHub workflow is manual-only (`workflow_dispatch`); add repo secret `CRON_SECRET` if you use it.
+4. **Gmail relay (optional):** paste `scripts/gmail-relay-apps-script.js`, set Script Property `RELAY_SECRET` equal to `GMAIL_WEBHOOK_SECRET` in Vercel.
+5. **Opt-outs:** every email carries an unsubscribe line. When someone replies "unsubscribe", add their address to the `Suppression_Manual` tab of the Sheet — they are never contacted again.
+6. **Duplicate protection:** before each send the app claims the address in the Sheet under a document lock (`claim_email`), so overlapping ticks cannot email the same person twice.

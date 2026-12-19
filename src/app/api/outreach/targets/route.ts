@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAuthorized } from "@/lib/outreach/auth";
+import { pushConfigToSheet } from "@/lib/outreach/gsheet";
 import { ensureDailyTargetQueued, resolveTodaysTarget } from "@/lib/outreach/pipeline";
 import { getISTParts, getThirtyDayCycleInfo } from "@/lib/outreach/schedule";
 import { loadOutreachConfig, saveOutreachConfig } from "@/lib/outreach/storage";
@@ -7,11 +9,7 @@ import type { SheetRotationMode } from "@/lib/outreach/types";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-function checkAccess(req: NextRequest): boolean {
-  const accessKey = process.env.OUTREACH_ACCESS_KEY?.trim();
-  if (!accessKey) return true;
-  return req.headers.get("x-outreach-key")?.trim() === accessKey;
-}
+const checkAccess = (req: NextRequest) => isAuthorized(req);
 
 export async function GET(req: NextRequest) {
   if (!checkAccess(req)) {
@@ -73,6 +71,8 @@ export async function POST(req: NextRequest) {
     dailyTargetMax,
     rotationMode,
   });
+
+  await pushConfigToSheet(saved);
 
   const todaysTarget = resolveTodaysTarget(getISTParts().dateKey);
   const cycle = getThirtyDayCycleInfo(saved.cycleStartedAt);

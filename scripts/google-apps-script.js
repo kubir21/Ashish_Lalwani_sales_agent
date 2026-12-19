@@ -20,11 +20,16 @@
  *   - Active_Outreach     (cleared/rotated every 30 days)
  *   - Suppression_Archive (keeps prior 30-day emails so nobody is double-emailed)
  *   - Daily_Metrics       (1 summary row per day: Target 50-60, Companies Found, Leads Emailed)
+ *   - Suppression_Manual  (opt-outs: add one email per row under "Email"; they are never contacted)
+ *
+ * Script Properties (Project Settings -> Script Properties):
+ *   CRON_SECRET = same value as CRON_SECRET in Vercel (sent as Bearer token with each 5-min ping)
  */
 
 var ACTIVE_TAB = "Active_Outreach";
 var ARCHIVE_TAB = "Suppression_Archive";
 var METRICS_TAB = "Daily_Metrics";
+var SUPPRESS_TAB = "Suppression_Manual";
 
 var ACTIVE_HEADERS = [
   "Sent Date (IST)",
@@ -58,6 +63,8 @@ var METRICS_HEADERS = [
   "Sheet Cleared?"
 ];
 
+var SUPPRESS_HEADERS = ["Email"];
+
 function ensureTab_(ss, name, headers) {
   var sheet = ss.getSheetByName(name);
   if (!sheet) {
@@ -80,6 +87,7 @@ function initWorkbook_() {
   var active = ensureTab_(ss, ACTIVE_TAB, ACTIVE_HEADERS);
   var archive = ensureTab_(ss, ARCHIVE_TAB, ARCHIVE_HEADERS);
   var metrics = ensureTab_(ss, METRICS_TAB, METRICS_HEADERS);
+  var suppress = ensureTab_(ss, SUPPRESS_TAB, SUPPRESS_HEADERS);
 
   // Remove untouched default "Sheet1" if our 3 tabs exist
   var defaultSheet = ss.getSheetByName("Sheet1");
@@ -92,7 +100,7 @@ function initWorkbook_() {
     props.setProperty("CYCLE_STARTED_AT", new Date().toISOString());
   }
 
-  return { ss: ss, active: active, archive: archive, metrics: metrics, props: props };
+  return { ss: ss, active: active, archive: archive, metrics: metrics, suppress: suppress, props: props };
 }
 
 function jsonResponse_(obj) {
@@ -115,6 +123,47 @@ function isWithinLast30Days_(dateStr, nowMs) {
   }
   if (!isFinite(ms)) return false;
   return (nowMs - ms) < 30 * 86400000;
+}
+
+function readSuppressed_(wb) {
+  var out = [];
+  var last = wb.suppress.getLastRow();
+  if (last > 1) {
+    var vals = wb.suppress.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      var em = String(vals[i][0] || "").trim().toLowerCase();
+      if (em) out.push(em);
+    }
+  }
+  return out;
+}
+
+function readConfig_(wb) {
+  var raw = wb.props.getProperty("OUTREACH_CONFIG");
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    return null;
+  }
+}
+
+function rowToCells_(item, status) {
+  return [
+    item.sentDateIst || "",
+    status || item.status || "QUEUED",
+    item.campaignQuery || "",
+    item.contactName || "",
+    item.title || "",
+    item.company || "",
+    item.location || "",
+    String(item.email || "").trim().toLowerCase(),
+    item.emailType || "corporate",
+    item.archetypeSource || "",
+    item.subjectLine || "",
+    item.sender || "",
+    item.apolloPersonId || ""
+  ];
 }
 
 function doGet(e) {
@@ -161,6 +210,11 @@ function doGet(e) {
       }
     }
 
+    var suppressedEmails = readSuppressed_(wb);
+    for (var sIdx = 0; sIdx < suppressedEmails.length; sIdx++) {
+      knownEmailsMap[suppressedEmails[sIdx]] = true;
+    }
+
     var summaryLoggedToday = false;
     var metricsLastRow = wb.metrics.getLastRow();
     if (metricsLastRow > 1 && dateKey) {
@@ -182,7 +236,8 @@ function doGet(e) {
       archivedRowCount: archivedCount,
       sentTodayCount: sentTodayCount,
       summaryLoggedToday: summaryLoggedToday,
-      cycleStartedAt: wb.props.getProperty("CYCLE_STARTED_AT")
+      cycleStartedAt: wb.props.getProperty("CYCLE_STARTED_AT"),
+      config: readConfig_(wb)
     });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err) });
@@ -198,6 +253,67 @@ function doPost(e) {
     var wb = initWorkbook_();
     var body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : "{}");
     var action = body.action || "";
+
+    if (action === "claim_email") {
+      // Atomic send claim (document lock held): only one caller may send to an address.
+      var claimItem = body.row || {};
+      var claimEmail = String(claimItem.email || "").trim().toLowerCase();
+      if (!claimEmail) {
+        return jsonResponse_({ ok: false, error: "claim_email requires row.email" });
+      }
+
+      if (readSuppressed_(wb).indexOf(claimEmail) !== -1) {
+        return jsonResponse_({ ok: true, claimed: false, reason: "suppressed" });
+      }
+
+      var claimNow = Date.now();
+      var archLast = wb.archive.getLastRow();
+      if (archLast > 1) {
+        var archRows = wb.archive.getRange(2, 1, archLast - 1, ARCHIVE_HEADERS.length).getValues();
+        for (var ar = 0; ar < archRows.length; ar++) {
+          if (String(archRows[ar][0] || "").trim().toLowerCase() === claimEmail &&
+              isWithinLast30Days_(String(archRows[ar][3] || "").trim(), claimNow)) {
+            return jsonResponse_({ ok: true, claimed: false, reason: "archived_within_30_days" });
+          }
+        }
+      }
+
+      var claimLast = wb.active.getLastRow();
+      var claimRowNum = 0;
+      if (claimLast > 1) {
+        var claimVals = wb.active.getRange(2, 1, claimLast - 1, ACTIVE_HEADERS.length).getValues();
+        for (var cr = 0; cr < claimVals.length; cr++) {
+          if (String(claimVals[cr][7] || "").trim().toLowerCase() !== claimEmail) continue;
+          var existingStatus = String(claimVals[cr][1] || "").trim().toUpperCase();
+          // SENT / SENDING = someone already owns it. QUEUED / FAILED rows may be claimed.
+          if (existingStatus !== "QUEUED" && existingStatus !== "FAILED") {
+            return jsonResponse_({ ok: true, claimed: false, reason: "already_" + existingStatus.toLowerCase() });
+          }
+          claimRowNum = cr + 2;
+          break;
+        }
+      }
+
+      var claimCells = rowToCells_(claimItem, "SENDING");
+      if (claimRowNum) {
+        wb.active.getRange(claimRowNum, 1, 1, ACTIVE_HEADERS.length).setValues([claimCells]);
+      } else {
+        wb.active.getRange(wb.active.getLastRow() + 1, 1, 1, ACTIVE_HEADERS.length).setValues([claimCells]);
+      }
+      return jsonResponse_({ ok: true, claimed: true });
+    }
+
+    if (action === "set_config") {
+      var cfg = body.config || {};
+      wb.props.setProperty("OUTREACH_CONFIG", JSON.stringify({
+        targetQueries: cfg.targetQueries || [],
+        nextQueryIndex: Number(cfg.nextQueryIndex || 0),
+        dailyTargetMin: Number(cfg.dailyTargetMin || 50),
+        dailyTargetMax: Number(cfg.dailyTargetMax || 60),
+        rotationMode: cfg.rotationMode === "hard_clear" ? "hard_clear" : "archive_and_clear"
+      }));
+      return jsonResponse_({ ok: true });
+    }
 
     if (action === "upsert_rows") {
       var rows = body.rows || [];
@@ -350,7 +466,12 @@ function pingVercelOutreachCron() {
   if (!inSendWindow && !inSummarySlot) return;
 
   var url = VERCEL_PRODUCTION_URL + "/api/outreach/cron" + (inSummarySlot ? "?summary=1" : "");
-  UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  var cronSecret = PropertiesService.getScriptProperties().getProperty("CRON_SECRET");
+  var options = { muteHttpExceptions: true };
+  if (cronSecret) {
+    options.headers = { Authorization: "Bearer " + cronSecret };
+  }
+  UrlFetchApp.fetch(url, options);
 }
 
 function installVercelFiveMinuteTrigger() {

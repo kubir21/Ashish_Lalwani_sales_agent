@@ -10,6 +10,49 @@ import type {
   SheetRotationMode,
 } from "@/lib/outreach/types";
 
+const KEY_STORAGE = "outreach_access_key";
+
+function readStoredKey(): string {
+  try {
+    return window.localStorage.getItem(KEY_STORAGE) || "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * fetch() wrapper that sends the dashboard access key (x-outreach-key).
+ * On 401 it asks for the key once, stores it in localStorage and retries.
+ */
+async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const send = (key: string) =>
+    fetch(url, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string> | undefined), "x-outreach-key": key },
+    });
+
+  let res = await send(readStoredKey());
+  if (res.status === 401) {
+    const entered = window.prompt("Enter the outreach dashboard access key:")?.trim();
+    if (entered) {
+      try {
+        window.localStorage.setItem(KEY_STORAGE, entered);
+      } catch {
+        // storage unavailable: key is used for this request only
+      }
+      res = await send(entered);
+      if (res.status === 401) {
+        try {
+          window.localStorage.removeItem(KEY_STORAGE);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+  return res;
+}
+
 interface TodayStats {
   companiesFound: number;
   leadsFound: number;
@@ -70,7 +113,7 @@ export default function OutreachConsolePage() {
 
   async function loadHistory() {
     try {
-      const res = await fetch("/api/outreach/history");
+      const res = await apiFetch("/api/outreach/history");
       if (!res.ok) return;
       const data = await res.json();
       setHistoryCampaigns(Array.isArray(data.campaigns) ? data.campaigns : []);
@@ -113,7 +156,7 @@ export default function OutreachConsolePage() {
     setError("");
     setStatusMessage("Sending Daily Summary Report...");
     try {
-      const res = await fetch("/api/outreach/summary", {
+      const res = await apiFetch("/api/outreach/summary", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ force: true }),
@@ -137,7 +180,7 @@ export default function OutreachConsolePage() {
     setError("");
     setStatusMessage("Syncing leads & queue with Google Sheet...");
     try {
-      const res = await fetch("/api/outreach/gsheet", {
+      const res = await apiFetch("/api/outreach/gsheet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "sync_now" }),
@@ -170,7 +213,7 @@ export default function OutreachConsolePage() {
     setError("");
     setStatusMessage("Rotating 30-day Google Sheet ledger...");
     try {
-      const res = await fetch("/api/outreach/gsheet", {
+      const res = await apiFetch("/api/outreach/gsheet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "rotate_now", mode: rotationMode }),
@@ -198,7 +241,7 @@ export default function OutreachConsolePage() {
         .split(/\r?\n|,/)
         .map((q) => q.trim())
         .filter(Boolean);
-      const res = await fetch("/api/outreach/targets", {
+      const res = await apiFetch("/api/outreach/targets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -227,7 +270,7 @@ export default function OutreachConsolePage() {
     setError("");
     setStatusMessage("Auto-topping up today's 50–60 lead queue from saved target segments...");
     try {
-      const res = await fetch("/api/outreach/targets", {
+      const res = await apiFetch("/api/outreach/targets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "top_up_now" }),
@@ -267,7 +310,7 @@ export default function OutreachConsolePage() {
     setStatusMessage("Initializing outreach agent...");
 
     try {
-      const res = await fetch("/api/outreach/run", {
+      const res = await apiFetch("/api/outreach/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

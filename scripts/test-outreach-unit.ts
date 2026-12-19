@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { classifyCompanySize, selectBestEmail } from "../src/lib/outreach/apollo";
+import { isAuthorized } from "../src/lib/outreach/auth";
 import {
   buildEmailHtml,
   buildRelevantBackupEmail,
+  OPT_OUT_LINE,
   classifyProspect,
   cleanFirstName,
   validateDraftQuality,
@@ -548,6 +550,35 @@ async function run() {
   assert.equal(classifyCompanySize(120), "mid_market");
   assert.equal(classifyCompanySize(500), "enterprise");
   assert.equal(classifyCompanySize(null), "unknown");
+
+  // 16. Fail-closed API auth
+  const env = process.env as Record<string, string | undefined>;
+  const savedEnv = { n: env.NODE_ENV, c: env.CRON_SECRET, k: env.OUTREACH_ACCESS_KEY };
+  const req = (h: Record<string, string>) => ({ headers: new Headers(h) });
+  env.NODE_ENV = "production";
+  delete env.CRON_SECRET;
+  delete env.OUTREACH_ACCESS_KEY;
+  assert.equal(isAuthorized(req({})), false, "no secrets in production must deny");
+  env.NODE_ENV = "development";
+  assert.equal(isAuthorized(req({})), true, "no secrets in dev allows");
+  env.NODE_ENV = "production";
+  env.CRON_SECRET = "cron-s";
+  env.OUTREACH_ACCESS_KEY = "key-s";
+  assert.equal(isAuthorized(req({})), false);
+  assert.equal(isAuthorized(req({ authorization: "Bearer cron-s" })), true);
+  assert.equal(isAuthorized(req({ authorization: "Bearer wrong" })), false);
+  assert.equal(isAuthorized(req({ "x-outreach-key": "key-s" })), true);
+  assert.equal(isAuthorized(req({ "x-outreach-key": "nope" })), false);
+  env.NODE_ENV = savedEnv.n;
+  if (savedEnv.c === undefined) delete env.CRON_SECRET; else env.CRON_SECRET = savedEnv.c;
+  if (savedEnv.k === undefined) delete env.OUTREACH_ACCESS_KEY; else env.OUTREACH_ACCESS_KEY = savedEnv.k;
+
+  // 17. Opt-out footer in text and HTML for backup drafts
+  const optContact = makeContact({ firstName: "Asha", fullName: "Asha Rao", companyName: "Acme Realty" });
+  const optDraft = buildRelevantBackupEmail(optContact, "Alina");
+  assert.ok(optDraft.bodyText.includes(OPT_OUT_LINE));
+  assert.equal(optDraft.bodyText.split(OPT_OUT_LINE).length - 1, 1, "footer appears once in text");
+  assert.ok(optDraft.bodyHtml.includes("unsubscribe"));
 
   console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
 }

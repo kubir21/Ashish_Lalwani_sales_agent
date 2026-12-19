@@ -3,7 +3,9 @@ import { searchApolloPeople, unlockApolloEmails } from "./apollo";
 import { draftIntroEmailWithGemini } from "./drafter";
 import {
   buildSheetLeadRow,
+  claimEmailInSheet,
   fetchSheetState,
+  pushConfigToSheet,
   rotateGoogleSheetThirtyDays,
   syncRowsToGoogleSheet,
 } from "./gsheet";
@@ -319,7 +321,37 @@ export async function runOneStepOutreach(
       continue;
     }
 
-    // 5. Send immediately via configured provider (Gmail / Brevo)
+    // 5a. Atomically claim this address in the sheet so no other tick can email it too
+    if (!testEmailOverride) {
+      const claim = await claimEmailInSheet(
+        buildSheetLeadRow({
+          contact,
+          draft,
+          status: "QUEUED",
+          recipientEmail: targetEmail,
+          campaignQuery: query,
+          senderName,
+          senderEmail,
+        })
+      );
+      if (!claim.claimed) {
+        skippedDuplicateCount++;
+        sheetKnownEmails.add(lowerEmail);
+        const res: CampaignLeadResult = {
+          contact,
+          draft,
+          status: "skipped_duplicate",
+          recipientEmail: targetEmail,
+          error: claim.reason ? `not claimed: ${claim.reason}` : undefined,
+          timestamp: new Date().toISOString(),
+        };
+        results.push(res);
+        emit({ type: "lead_result", result: res });
+        continue;
+      }
+    }
+
+    // 5b. Send immediately via configured provider (Gmail / Brevo)
     emit({
       type: "status",
       stage: "sending",
@@ -525,6 +557,24 @@ export async function processQueuedEmails(
 
     processedAttempts += 1;
 
+    const claim = await claimEmailInSheet(
+      buildSheetLeadRow({
+        contact: item.contact,
+        draft: item.draft,
+        status: "QUEUED",
+        recipientEmail: item.recipientEmail,
+        campaignQuery: item.query,
+        senderName: item.senderName,
+        senderEmail: item.senderEmail,
+      })
+    );
+    if (!claim.claimed) {
+      // Another process already owns (or already sent) this address: drop it from the local queue.
+      item.status = "failed";
+      item.error = `not claimed: ${claim.reason ?? "already contacted"}`;
+      continue;
+    }
+
     try {
       await sendEmailViaProvider({
         toEmail: item.recipientEmail,
@@ -692,6 +742,7 @@ export async function ensureDailyTargetQueued(options?: {
   const queryToRun = config.targetQueries[idx];
   config.nextQueryIndex = (idx + 1) % config.targetQueries.length;
   saveOutreachConfig(config);
+  await pushConfigToSheet(config);
 
   const summary = await runOneStepOutreach({
     query: queryToRun,

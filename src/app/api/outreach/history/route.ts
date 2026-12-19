@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { isAuthorized, UNAUTHORIZED_BODY } from "@/lib/outreach/auth";
 import { getDailySummaryMetrics, getSummaryRecipients } from "@/lib/outreach/dailySummary";
 import {
   fetchSheetState,
@@ -20,7 +21,11 @@ import {
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!isAuthorized(req)) {
+    return NextResponse.json(UNAUTHORIZED_BODY, { status: 401 });
+  }
+
   const history = loadOutreachHistory();
   const queue = loadSendQueue();
   const config = loadOutreachConfig();

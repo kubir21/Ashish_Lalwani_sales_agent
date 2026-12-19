@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAuthorized } from "@/lib/outreach/auth";
 import { sendDailySummaryReport } from "@/lib/outreach/dailySummary";
 import {
   checkAndRotateThirtyDayCycle,
@@ -9,20 +10,6 @@ import { getISTParts, isSummaryTimeIST, isWithinSendWindowIST } from "@/lib/outr
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
-
-function isAuthorized(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET?.trim();
-  const accessKey = process.env.OUTREACH_ACCESS_KEY?.trim();
-  if (!cronSecret && !accessKey) return true;
-
-  const authHeader = req.headers.get("authorization")?.trim();
-  if (cronSecret && authHeader === `Bearer ${cronSecret}`) return true;
-
-  const keyHeader = req.headers.get("x-outreach-key")?.trim();
-  if (accessKey && keyHeader === accessKey) return true;
-
-  return false;
-}
 
 export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {
