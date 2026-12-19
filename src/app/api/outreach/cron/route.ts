@@ -34,7 +34,8 @@ export async function GET(req: NextRequest) {
   // 3. Send 9:00 PM IST Daily Report (triggered by Vercel 9 PM cron or ?summary=1)
   let summaryResult = null;
   const inNinePmSlot = ist.hour === 21 && ist.minute < 15;
-  if (triggerSummaryParam || (isSummaryTimeIST(now) && inNinePmSlot)) {
+  // Never before 9 PM IST: a late-night ?summary=1 would log the new day and suppress its real report.
+  if (isSummaryTimeIST(now) && (triggerSummaryParam || inNinePmSlot)) {
     summaryResult = await sendDailySummaryReport({ force: false, now });
   }
 
