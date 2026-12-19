@@ -12,3 +12,6 @@ next-env.d.ts
 *.log
 data/
 .vercel
+
+.vercel
+.env*
