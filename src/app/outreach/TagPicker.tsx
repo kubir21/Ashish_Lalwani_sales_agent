@@ -8,18 +8,24 @@ export default function TagPicker({
   options,
   values,
   onChange,
+  resolve,
 }: {
   label: string;
   options: string[];
   values: string[];
   onChange: (next: string[]) => void;
+  /** Maps typed text to an allowed option; null rejects it. Omit for free text. */
+  resolve?: (raw: string) => string | null;
 }) {
   const id = useId();
   const [draft, setDraft] = useState("");
+  const [rejected, setRejected] = useState("");
 
   function add(raw: string) {
-    const value = raw.replace(/,/g, " ").trim();
+    const typed = raw.replace(/,/g, " ").trim();
     setDraft("");
+    const value = typed && resolve ? resolve(typed) : typed;
+    setRejected(typed && !value ? typed : "");
     if (value && !values.some((v) => v.toLowerCase() === value.toLowerCase())) {
       onChange([...values, value]);
     }
@@ -71,6 +77,11 @@ export default function TagPicker({
             <option key={o} value={o} />
           ))}
       </datalist>
+      {rejected && (
+        <p className="outreach-error" role="alert">
+          &quot;{rejected}&quot; is not an Apollo level. Pick one from the list.
+        </p>
+      )}
     </div>
   );
 }

@@ -9,6 +9,14 @@ import type {
   OutreachStreamEvent,
   SheetRotationMode,
 } from "@/lib/outreach/types";
+import {
+  DEFAULT_LEVEL_CODES,
+  LEVEL_LABELS,
+  levelLabel,
+  splitLevels,
+  toLevelCode,
+  withLevels,
+} from "@/lib/outreach/seniority";
 import TagPicker from "./TagPicker";
 
 const INDUSTRY_OPTIONS = [
@@ -116,10 +124,12 @@ interface GSheetInfo {
 export default function OutreachConsolePage() {
   const [industries, setIndustries] = useState(["real estate"]);
   const [places, setPlaces] = useState(["Delhi", "Mumbai", "Bangalore"]);
+  const [levels, setLevels] = useState(() => DEFAULT_LEVEL_CODES.map(levelLabel));
   const pickersLoaded = useRef(false);
+  const levelCodes = levels.flatMap((l) => toLevelCode(l) ?? []);
   const query =
-    industries.length && places.length
-      ? `${industries.join(", ")} companies in ${places.join(", ")}`
+    industries.length && places.length && levelCodes.length
+      ? withLevels(`${industries.join(", ")} companies in ${places.join(", ")}`, levelCodes)
       : "";
   const [limit, setLimit] = useState(55);
   const [senderName, setSenderName] = useState("Alina");
@@ -173,9 +183,12 @@ export default function OutreachConsolePage() {
         if (Array.isArray(data.config.targetQueries) && data.config.targetQueries.length > 0) {
           setTargetQueriesText(data.config.targetQueries.join("\n"));
           // Show the saved daily targets in the pickers once, without clobbering later edits.
-          const parsed = (data.config.targetQueries as string[]).map((q) =>
-            q.match(/^(.+?) companies in (.+)$/i)
-          );
+          const saved = (data.config.targetQueries as string[]).map(splitLevels);
+          const savedCodes = [...new Set(saved.flatMap((s) => s.codes))];
+          if (!pickersLoaded.current && savedCodes.length) {
+            setLevels(savedCodes.map(levelLabel));
+          }
+          const parsed = saved.map((s) => s.text.match(/^(.+?) companies in (.+)$/i));
           if (!pickersLoaded.current && parsed.every(Boolean)) {
             const unique = (group: number) => [
               ...new Set(parsed.flatMap((m) => m![group].split(",").map((v) => v.trim()))),
@@ -326,7 +339,9 @@ export default function OutreachConsolePage() {
   async function handleSaveDailyTargets() {
     if (savingTargets || !query) return;
     // One target per industry and place pair: the 5-minute pings rotate through them.
-    const targetQueries = industries.flatMap((i) => places.map((p) => `${i} companies in ${p}`));
+    const targetQueries = industries.flatMap((i) =>
+      places.map((p) => withLevels(`${i} companies in ${p}`, levelCodes))
+    );
     if (!window.confirm(`Use these for daily auto-send?\n\n${targetQueries.join("\n")}`)) return;
     setSavingTargets(true);
     setError("");
@@ -701,6 +716,17 @@ export default function OutreachConsolePage() {
               options={PLACE_OPTIONS}
               values={places}
               onChange={setPlaces}
+            />
+
+            <TagPicker
+              label="Employee Level"
+              options={LEVEL_LABELS}
+              values={levels}
+              onChange={setLevels}
+              resolve={(raw) => {
+                const code = toLevelCode(raw);
+                return code ? levelLabel(code) : null;
+              }}
             />
 
             <label className="outreach-field">

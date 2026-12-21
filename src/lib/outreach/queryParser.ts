@@ -1,15 +1,7 @@
 import { Type } from "@google/genai";
 import { generateWithRetry } from "./geminiHelper";
+import { DEFAULT_LEVEL_CODES, splitLevels } from "./seniority";
 import type { ApolloSearchFilters } from "./types";
-
-const DEFAULT_SENIORITIES = [
-  "founder",
-  "owner",
-  "c_suite",
-  "partner",
-  "vp",
-  "director",
-];
 
 const CITY_MAP: Array<[RegExp, string[]]> = [
   [/\b(delhi|new delhi|ncr)\b/i, ["Delhi, India", "New Delhi, India", "Gurugram, India", "Noida, India"]],
@@ -85,7 +77,7 @@ const TITLE_MAP: Array<[RegExp, string]> = [
  * Supports 30+ Indian & global cities, "in <Location>" extraction, 16+ industry mappings, and role detection.
  */
 export function fallbackParseQuery(rawQuery: string): ApolloSearchFilters {
-  const cleaned = rawQuery.trim();
+  const { text: cleaned, codes } = splitLevels(rawQuery);
 
   const locations = new Set<string>();
   for (const [pattern, locs] of CITY_MAP) {
@@ -124,7 +116,7 @@ export function fallbackParseQuery(rawQuery: string): ApolloSearchFilters {
     q_organization_keyword_tags: tagArr,
     person_locations: locArr,
     organization_locations: locArr,
-    person_seniorities: DEFAULT_SENIORITIES,
+    person_seniorities: codes.length ? codes : DEFAULT_LEVEL_CODES,
     person_titles: titles,
     q_keywords: tagArr.length === 0 ? cleaned : undefined,
   };
@@ -135,10 +127,10 @@ export function fallbackParseQuery(rawQuery: string): ApolloSearchFilters {
  * into structured Apollo.io /mixed_people/api_search parameters, with rich deterministic fallback.
  */
 export async function parseTargetQueryWithGemini(rawQuery: string): Promise<ApolloSearchFilters> {
-  const cleaned = rawQuery.trim();
+  const { text: cleaned, codes } = splitLevels(rawQuery);
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!apiKey) {
-    return fallbackParseQuery(cleaned);
+    return fallbackParseQuery(rawQuery);
   }
 
   try {
@@ -193,7 +185,7 @@ Guidelines:
     });
 
     const text = response.text?.trim();
-    if (!text) return fallbackParseQuery(cleaned);
+    if (!text) return fallbackParseQuery(rawQuery);
 
     const parsed = JSON.parse(text) as Partial<ApolloSearchFilters>;
     return {
@@ -207,10 +199,12 @@ Guidelines:
       organization_locations: Array.isArray(parsed.organization_locations)
         ? parsed.organization_locations.filter(Boolean)
         : [],
-      person_seniorities:
-        Array.isArray(parsed.person_seniorities) && parsed.person_seniorities.length > 0
-          ? parsed.person_seniorities.filter(Boolean)
-          : DEFAULT_SENIORITIES,
+      // Levels picked on the dashboard are exact: they override Gemini's guess.
+      person_seniorities: codes.length
+        ? codes
+        : Array.isArray(parsed.person_seniorities) && parsed.person_seniorities.length > 0
+        ? parsed.person_seniorities.filter(Boolean)
+        : DEFAULT_LEVEL_CODES,
       person_titles: Array.isArray(parsed.person_titles)
         ? parsed.person_titles.filter(Boolean)
         : [],
@@ -218,6 +212,6 @@ Guidelines:
     };
   } catch (err) {
     console.warn("[queryParser] Gemini parse failed, using fallback:", err);
-    return fallbackParseQuery(cleaned);
+    return fallbackParseQuery(rawQuery);
   }
 }

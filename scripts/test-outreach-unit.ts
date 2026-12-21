@@ -23,6 +23,7 @@ import {
 } from "../src/lib/outreach/gsheet";
 import { processQueuedEmails } from "../src/lib/outreach/pipeline";
 import { fallbackParseQuery } from "../src/lib/outreach/queryParser";
+import { splitLevels, toLevelCode, withLevels } from "../src/lib/outreach/seniority";
 import {
   getHumanSendDelayMs,
   getISTParts,
@@ -655,6 +656,16 @@ async function run() {
   }
   assert.equal(emailMatchesName("katy.scheepers@eskom.co.za", "Govind Sadnani"), false);
   assert.equal(emailMatchesName("sudarsan@aratt.in", "CA Shanmugam"), false);
+
+  // Employee levels map to Apollo's values and survive inside the target text
+  for (const word of ["cxo", "C-Level", "CXO / C-suite", "CEO"]) assert.equal(toLevelCode(word), "c_suite", word);
+  assert.equal(toLevelCode("Directors"), "director");
+  assert.equal(toLevelCode("wizard"), null);
+  const saved = withLevels("real estate companies in Delhi", ["c_suite", "founder"]);
+  assert.deepEqual(splitLevels(saved), { text: "real estate companies in Delhi", codes: ["c_suite", "founder"] });
+  assert.deepEqual(fallbackParseQuery(saved).person_seniorities, ["c_suite", "founder"]);
+  assert.equal(fallbackParseQuery(saved).rawQuery, "real estate companies in Delhi");
+  assert.equal(fallbackParseQuery("real estate companies in Delhi").person_seniorities.length, 6);
 
   console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
 }
