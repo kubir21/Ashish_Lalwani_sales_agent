@@ -67,37 +67,15 @@ function readStoredKey(): string {
   }
 }
 
-/**
- * fetch() wrapper that sends the dashboard access key (x-outreach-key).
- * On 401 it asks for the key once, stores it in localStorage and retries.
- */
-async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  const send = (key: string) =>
-    fetch(url, {
-      ...init,
-      headers: { ...(init.headers as Record<string, string> | undefined), "x-outreach-key": key },
-    });
-
-  let res = await send(readStoredKey());
-  if (res.status === 401) {
-    const entered = window.prompt("Enter the outreach dashboard access key:")?.trim();
-    if (entered) {
-      try {
-        window.localStorage.setItem(KEY_STORAGE, entered);
-      } catch {
-        // storage unavailable: key is used for this request only
-      }
-      res = await send(entered);
-      if (res.status === 401) {
-        try {
-          window.localStorage.removeItem(KEY_STORAGE);
-        } catch {
-          // ignore
-        }
-      }
-    }
-  }
-  return res;
+/** fetch() wrapper that sends the dashboard access key (x-outreach-key). */
+function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    headers: {
+      ...(init.headers as Record<string, string> | undefined),
+      "x-outreach-key": readStoredKey(),
+    },
+  });
 }
 
 interface TodayStats {
@@ -145,6 +123,11 @@ export default function OutreachConsolePage() {
   const [showSetupGuide, setShowSetupGuide] = useState(false);
   const [showAutoPilotEditor, setShowAutoPilotEditor] = useState(false);
 
+  // Inline key box instead of window.prompt(), which embedded browsers do not support.
+  const [locked, setLocked] = useState(false);
+  const [keyInput, setKeyInput] = useState("");
+  const [keyError, setKeyError] = useState("");
+
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState("");
   const [filters, setFilters] = useState<ApolloSearchFilters | null>(null);
@@ -169,7 +152,9 @@ export default function OutreachConsolePage() {
   async function loadHistory() {
     try {
       const res = await apiFetch("/api/outreach/history");
+      setLocked(res.status === 401);
       if (!res.ok) return;
+      setKeyError("");
       const data = await res.json();
       setHistoryCampaigns(Array.isArray(data.campaigns) ? data.campaigns : []);
       setTotalSentAllTime(Number(data.totalSentEmails || 0));
@@ -219,6 +204,26 @@ export default function OutreachConsolePage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  async function handleUnlock(e: FormEvent) {
+    e.preventDefault();
+    const key = keyInput.trim();
+    if (!key) return;
+    try {
+      window.localStorage.setItem(KEY_STORAGE, key);
+    } catch {
+      setKeyError("This browser blocks storage, so the key cannot be saved.");
+      return;
+    }
+    const res = await apiFetch("/api/outreach/history").catch(() => null);
+    if (res?.status === 401) {
+      setKeyError("Wrong key.");
+      return;
+    }
+    setKeyInput("");
+    setError("");
+    await loadHistory();
+  }
 
   async function handleSendSummaryNow() {
     if (sendingSummary) return;
@@ -525,6 +530,26 @@ export default function OutreachConsolePage() {
             Every lead is tracked in your <b>Google Sheet</b> (automatically cleared every <b>30 days</b> with zero duplicate sends), paced across <b>12:00 PM – 5:00 PM IST</b> at <b>{dailyTargetMin}–{dailyTargetMax} emails/day</b>, with a <b>9:00 PM IST Daily Report</b>.
           </p>
         </div>
+
+        {locked && (
+          <form className="outreach-form" onSubmit={handleUnlock}>
+            <label className="outreach-field outreach-field--wide">
+              <span>Dashboard access key (numbers below stay 0 until entered)</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+              />
+            </label>
+            <div className="outreach-form__actions" style={{ marginTop: "12px" }}>
+              <button type="submit" className="btn btn--gold" disabled={!keyInput.trim()}>
+                <span>Unlock</span>
+              </button>
+              {keyError && <span className="outreach-error">{keyError}</span>}
+            </div>
+          </form>
+        )}
 
         {/* Daily 50-60 Target & Google Sheet 30-Day Ledger Card */}
         <section className="outreach-ledger-card">
