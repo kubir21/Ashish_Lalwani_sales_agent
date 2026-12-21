@@ -28,10 +28,10 @@ export async function GET(req: NextRequest) {
 
   const history = loadOutreachHistory();
   const queue = loadSendQueue();
-  const config = loadOutreachConfig();
   const pendingQueued = queue.filter((q) => q.status === "queued").length;
   const ist = getISTParts();
   const sheetState = await fetchSheetState();
+  const config = loadOutreachConfig();
   const localTodayStats = getDailySummaryMetrics();
   const todaysTarget = resolveTodaysTarget(ist.dateKey);
   const cycle = getThirtyDayCycleInfo(sheetState.cycleStartedAt || config.cycleStartedAt);

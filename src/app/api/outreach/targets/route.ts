@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthorized } from "@/lib/outreach/auth";
-import { pushConfigToSheet } from "@/lib/outreach/gsheet";
+import { fetchSheetState, pushConfigToSheet } from "@/lib/outreach/gsheet";
 import { ensureDailyTargetQueued, resolveTodaysTarget } from "@/lib/outreach/pipeline";
 import { getISTParts, getThirtyDayCycleInfo } from "@/lib/outreach/schedule";
 import { loadOutreachConfig, saveOutreachConfig } from "@/lib/outreach/storage";
@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, topUp });
   }
 
+  await fetchSheetState({ forceRefresh: true });
   const current = loadOutreachConfig();
   const targetQueries = Array.isArray(body.targetQueries)
     ? body.targetQueries

@@ -690,20 +690,19 @@ export async function ensureDailyTargetQueued(options?: {
 }): Promise<AutoTopUpResult> {
   const now = options?.now ?? new Date();
   const todayKey = getISTParts(now).dateKey;
+  const history = loadOutreachHistory();
+  const dailyStats = getOrCreateDailyStats(history, todayKey);
+  const sheetState = await fetchSheetState({ now });
   const config = loadOutreachConfig();
+  const sentToday = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
+  const queue = loadSendQueue();
+  const pendingQueued = queue.filter((q) => q.status === "queued").length;
+
   const todaysTarget = getTodaysSendTarget(
     todayKey,
     config.dailyTargetMin,
     config.dailyTargetMax
   );
-
-  const history = loadOutreachHistory();
-  const dailyStats = getOrCreateDailyStats(history, todayKey);
-  const sheetState = await fetchSheetState({ now });
-  const sentToday = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
-  const queue = loadSendQueue();
-  const pendingQueued = queue.filter((q) => q.status === "queued").length;
-
   const deficit = todaysTarget - (sentToday + pendingQueued);
   if (deficit <= 0) {
     return {
@@ -782,6 +781,7 @@ export async function runStatelessCloudSendTick(
 ): Promise<StatelessCloudTickResult> {
   const inWindow = isWithinSendWindowIST(now);
   const todayKey = getISTParts(now).dateKey;
+  const sheetState = await fetchSheetState({ forceRefresh: true, now });
   const config = loadOutreachConfig();
   const todaysTarget = getTodaysSendTarget(
     todayKey,
@@ -791,7 +791,6 @@ export async function runStatelessCloudSendTick(
 
   const history = loadOutreachHistory();
   const dailyStats = getOrCreateDailyStats(history, todayKey);
-  const sheetState = await fetchSheetState({ forceRefresh: true, now });
   const sentToday = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
 
   if (!inWindow) {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import type {
   ApolloSearchFilters,
   CampaignLeadResult,
@@ -9,6 +9,45 @@ import type {
   OutreachStreamEvent,
   SheetRotationMode,
 } from "@/lib/outreach/types";
+import TagPicker from "./TagPicker";
+
+const INDUSTRY_OPTIONS = [
+  "real estate",
+  "software",
+  "fintech",
+  "private equity",
+  "healthcare",
+  "pharmaceutical",
+  "manufacturing",
+  "automotive",
+  "retail",
+  "consulting",
+  "logistics",
+  "hospitality",
+  "media",
+  "education",
+  "energy",
+  "jewellery",
+];
+
+const PLACE_OPTIONS = [
+  "Delhi",
+  "Gurugram",
+  "Noida",
+  "Mumbai",
+  "Bangalore",
+  "Pune",
+  "Hyderabad",
+  "Chennai",
+  "Kolkata",
+  "Ahmedabad",
+  "Jaipur",
+  "Chandigarh",
+  "Dubai",
+  "Abu Dhabi",
+  "London",
+  "Singapore",
+];
 
 const KEY_STORAGE = "outreach_access_key";
 
@@ -75,7 +114,13 @@ interface GSheetInfo {
 }
 
 export default function OutreachConsolePage() {
-  const [query, setQuery] = useState("real estate companies in Delhi");
+  const [industries, setIndustries] = useState(["real estate"]);
+  const [places, setPlaces] = useState(["Delhi", "Mumbai", "Bangalore"]);
+  const pickersLoaded = useRef(false);
+  const query =
+    industries.length && places.length
+      ? `${industries.join(", ")} companies in ${places.join(", ")}`
+      : "";
   const [limit, setLimit] = useState(55);
   const [senderName, setSenderName] = useState("Alina");
   const [testEmailOverride, setTestEmailOverride] = useState("");
@@ -127,6 +172,18 @@ export default function OutreachConsolePage() {
       if (data.config) {
         if (Array.isArray(data.config.targetQueries) && data.config.targetQueries.length > 0) {
           setTargetQueriesText(data.config.targetQueries.join("\n"));
+          // Show the saved daily targets in the pickers once, without clobbering later edits.
+          const parsed = (data.config.targetQueries as string[]).map((q) =>
+            q.match(/^(.+?) companies in (.+)$/i)
+          );
+          if (!pickersLoaded.current && parsed.every(Boolean)) {
+            const unique = (group: number) => [
+              ...new Set(parsed.flatMap((m) => m![group].split(",").map((v) => v.trim()))),
+            ];
+            setIndustries(unique(1));
+            setPlaces(unique(2));
+          }
+          pickersLoaded.current = true;
         }
         if (typeof data.config.dailyTargetMin === "number") {
           setDailyTargetMin(data.config.dailyTargetMin);
@@ -261,6 +318,30 @@ export default function OutreachConsolePage() {
       loadHistory();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save target settings.");
+    } finally {
+      setSavingTargets(false);
+    }
+  }
+
+  async function handleSaveDailyTargets() {
+    if (savingTargets || !query) return;
+    // One target per industry and place pair: the 5-minute pings rotate through them.
+    const targetQueries = industries.flatMap((i) => places.map((p) => `${i} companies in ${p}`));
+    if (!window.confirm(`Use these for daily auto-send?\n\n${targetQueries.join("\n")}`)) return;
+    setSavingTargets(true);
+    setError("");
+    try {
+      const res = await apiFetch("/api/outreach/targets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetQueries }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to save daily targets.");
+      setStatusMessage(`Daily auto-send now uses ${targetQueries.length} target(s).`);
+      loadHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save daily targets.");
     } finally {
       setSavingTargets(false);
     }
@@ -608,16 +689,19 @@ export default function OutreachConsolePage() {
 
         <form className="outreach-form" onSubmit={handleRun}>
           <div className="outreach-form__grid">
-            <label className="outreach-field outreach-field--wide">
-              <span>Target Domain / Industry &amp; Location *</span>
-              <input
-                type="text"
-                required
-                placeholder="e.g. real estate companies in Delhi"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
+            <TagPicker
+              label="Industry"
+              options={INDUSTRY_OPTIONS}
+              values={industries}
+              onChange={setIndustries}
+            />
+
+            <TagPicker
+              label="Place"
+              options={PLACE_OPTIONS}
+              values={places}
+              onChange={setPlaces}
+            />
 
             <label className="outreach-field">
               <span>From Name</span>
@@ -670,7 +754,7 @@ export default function OutreachConsolePage() {
           </div>
 
           <div className="outreach-form__actions">
-            <button type="submit" className="btn btn--gold" disabled={running}>
+            <button type="submit" className="btn btn--gold" disabled={running || !query}>
               <span>
                 {running
                   ? "Running Agent…"
@@ -680,6 +764,14 @@ export default function OutreachConsolePage() {
                   ? "Extract & Send Emails Now →"
                   : "Extract & Queue for 12–5 PM IST →"}
               </span>
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={handleSaveDailyTargets}
+              disabled={savingTargets || !query}
+            >
+              <span>{savingTargets ? "Saving…" : "Save as Daily Targets"}</span>
             </button>
             {statusMessage && <span className="outreach-status">{statusMessage}</span>}
           </div>
