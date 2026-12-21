@@ -13,19 +13,10 @@ import {
   saveOutreachHistory,
 } from "./storage";
 
-const DEFAULT_SUMMARY_RECIPIENTS = [
-  "paawanpurdhani@gmail.com",
-  "rk26.ftw@gmail.com",
-];
-
+// Temporary: report goes to one inbox until the workflow is proven reliable.
+// Env and caller overrides are ignored on purpose; restore them to add recipients.
 export function getSummaryRecipients(): string[] {
-  const raw = process.env.SUMMARY_RECIPIENT_EMAILS?.trim();
-  if (!raw) return DEFAULT_SUMMARY_RECIPIENTS;
-  const parsed = raw
-    .split(/[,;\s]+/)
-    .map((e) => e.trim())
-    .filter((e) => e.includes("@"));
-  return parsed.length > 0 ? parsed : DEFAULT_SUMMARY_RECIPIENTS;
+  return ["rk26.ftw@gmail.com"];
 }
 
 export interface DailySummaryMetrics {
@@ -179,14 +170,10 @@ export interface SendDailySummaryResult {
  * and logs a daily row into the Google Sheet `Daily_Metrics` tab.
  */
 export async function sendDailySummaryReport(options?: {
-  recipients?: string[];
   now?: Date;
 }): Promise<SendDailySummaryResult> {
   const now = options?.now ?? new Date();
-  const recipients =
-    options?.recipients && options.recipients.length > 0
-      ? options.recipients
-      : getSummaryRecipients();
+  const recipients = getSummaryRecipients();
 
   const localMetrics = getDailySummaryMetrics(now);
   const sheetState = await fetchSheetState({ forceRefresh: true, now });

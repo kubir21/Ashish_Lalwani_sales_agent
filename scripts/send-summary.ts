@@ -27,26 +27,10 @@ function loadEnvLocal() {
   }
 }
 
-function getArg(flag: string): string | undefined {
-  const idx = process.argv.indexOf(flag);
-  if (idx !== -1 && idx + 1 < process.argv.length) {
-    return process.argv[idx + 1];
-  }
-  return undefined;
-}
-
 async function main() {
   loadEnvLocal();
-  const toRaw = getArg("--to");
-  const recipients = toRaw
-    ? toRaw
-        .split(/[,;\s]+/)
-        .map((e) => e.trim())
-        .filter((e) => e.includes("@"))
-    : undefined;
-
   console.log("\n=== Sending Daily Summary Report (IST) ===");
-  const res = await sendDailySummaryReport({ recipients });
+  const res = await sendDailySummaryReport();
   if (!res.sent) {
     console.log(res.tooEarly ? "Not sent: outside the 9:00-9:15 PM IST slot." : "Not sent: today's report already went out.");
     return;
