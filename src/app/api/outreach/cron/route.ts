@@ -6,7 +6,12 @@ import {
   processQueuedEmails,
   runStatelessCloudSendTick,
 } from "@/lib/outreach/pipeline";
-import { getISTParts, isSummaryTimeIST, isWithinSendWindowIST } from "@/lib/outreach/schedule";
+import {
+  getISTParts,
+  isSummaryTimeIST,
+  isSundayQueueSlotIST,
+  isWithinSendWindowIST,
+} from "@/lib/outreach/schedule";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -26,7 +31,11 @@ export async function GET(req: NextRequest) {
   // 2. Drain 1 locally queued item if present; otherwise run 1 stateless cloud tick (1 lead / 5 mins)
   const queueResult = await processQueuedEmails(1, false, now);
   let cloudTickResult = null;
-  if (inWindow && queueResult.sent === 0 && !queueResult.transientBlocked) {
+  // On Sundays the tick only queues leads for Monday.
+  if (
+    (inWindow && queueResult.sent === 0 && !queueResult.transientBlocked) ||
+    isSundayQueueSlotIST(now)
+  ) {
     cloudTickResult = await runStatelessCloudSendTick(now);
   }
 

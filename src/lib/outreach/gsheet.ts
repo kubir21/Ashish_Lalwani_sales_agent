@@ -134,6 +134,7 @@ function leadRowToCells(row: SheetLeadRow): string[] {
     row.subjectLine,
     row.sender,
     row.apolloPersonId,
+    row.draft ?? "",
   ];
 }
 
@@ -366,6 +367,9 @@ export async function fetchSheetState(options?: {
         sentTodayCount?: number;
         companiesTodayCount?: number;
         summaryLoggedToday?: boolean;
+        queuedCount?: number;
+        sentFromQueueTodayCount?: number;
+        nextQueued?: SheetLeadRow | null;
         cycleStartedAt?: string;
         config?: Partial<OutreachTargetsConfig> | null;
         error?: string;
@@ -431,6 +435,9 @@ export async function fetchSheetState(options?: {
         sentTodayCount: payload.sentTodayCount ?? 0,
         companiesTodayCount: payload.companiesTodayCount,
         summaryLoggedToday: payload.summaryLoggedToday,
+        queuedCount: payload.queuedCount,
+        sentFromQueueTodayCount: payload.sentFromQueueTodayCount,
+        nextQueued: payload.nextQueued,
         cycleStartedAt: cycle.cycleStartedAt,
         daysUntilClear: cycle.daysRemaining,
       };

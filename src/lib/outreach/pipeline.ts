@@ -15,6 +15,7 @@ import {
   getISTParts,
   getThirtyDayCycleInfo,
   getTodaysSendTarget,
+  isSundayQueueSlotIST,
   isWithinSendWindowIST,
   type ThirtyDayCycleInfo,
 } from "./schedule";
@@ -37,10 +38,16 @@ import type {
   OutreachRunOptions,
   SheetLeadRow,
   SheetRotationMode,
+  SheetSyncState,
 } from "./types";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Sunday-queued mails go out on top of the daily target, so they do not count against it.
+function freshSentCount(state: SheetSyncState): number {
+  return state.sentTodayCount - (state.sentFromQueueTodayCount ?? 0);
 }
 
 export function resolveTodaysTarget(dateKey: string = getISTParts().dateKey): number {
@@ -130,7 +137,8 @@ export async function runOneStepOutreach(
   const testEmailOverride = options.testEmailOverride?.trim() || undefined;
   const dryRun = Boolean(options.dryRun);
   const forceSendNow = Boolean(options.forceSendNow);
-  const queueOnly = Boolean(options.queueOnly);
+  const sundayQueue = Boolean(options.sundayQueue);
+  const queueOnly = sundayQueue || Boolean(options.queueOnly);
   const revealPersonalEmails = options.revealPersonalEmails ?? true;
   const emit = options.onEvent ?? (() => {});
 
@@ -187,7 +195,7 @@ export async function runOneStepOutreach(
   const queue = loadSendQueue();
   const todayIST = getISTParts();
   const dailyStats = getOrCreateDailyStats(history, todayIST.dateKey);
-  dailyStats.leadsEmailed = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
+  dailyStats.leadsEmailed = Math.max(dailyStats.leadsEmailed, freshSentCount(sheetState));
   const todaysTarget = resolveTodaysTarget(todayIST.dateKey);
 
   // Record all discovered companies & prospects for today's 9 PM Daily Report
@@ -279,7 +287,8 @@ export async function runOneStepOutreach(
         stage: "queuing",
         message: `${queueReason}: ${contact.fullName} <${targetEmail}>...`,
       });
-      queue.push({
+      // The sheet row is the Sunday queue; a second local copy would be counted wrongly.
+      if (!sundayQueue) queue.push({
         id: randomUUID().slice(0, 10),
         runId,
         query,
@@ -296,17 +305,20 @@ export async function runOneStepOutreach(
       sheetKnownEmails.add(lowerEmail);
 
       if (!testEmailOverride) {
-        sheetRowsToSync.push(
-          buildSheetLeadRow({
-            contact,
-            draft,
-            status: "QUEUED",
-            recipientEmail: targetEmail,
-            campaignQuery: query,
-            senderName,
-            senderEmail,
-          })
-        );
+        const row = buildSheetLeadRow({
+          contact,
+          draft,
+          status: "QUEUED",
+          recipientEmail: targetEmail,
+          campaignQuery: query,
+          senderName,
+          senderEmail,
+        });
+        if (sundayQueue) {
+          row.archetypeSource += " [sunday-queue]";
+          row.draft = JSON.stringify({ t: draft.bodyText, h: draft.bodyHtml });
+        }
+        sheetRowsToSync.push(row);
       }
 
       const res: CampaignLeadResult = {
@@ -522,7 +534,7 @@ export async function processQueuedEmails(
   const history = loadOutreachHistory();
   const dailyStats = getOrCreateDailyStats(history, todayKey);
   const sheetState = await fetchSheetState({ now });
-  dailyStats.leadsEmailed = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
+  dailyStats.leadsEmailed = Math.max(dailyStats.leadsEmailed, freshSentCount(sheetState));
 
   if (!inWindow || pending.length === 0 || dailyStats.leadsEmailed >= todaysTarget) {
     saveOutreachHistory(history);
@@ -694,7 +706,7 @@ export async function ensureDailyTargetQueued(options?: {
   const dailyStats = getOrCreateDailyStats(history, todayKey);
   const sheetState = await fetchSheetState({ now });
   const config = loadOutreachConfig();
-  const sentToday = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
+  const sentToday = Math.max(dailyStats.leadsEmailed, freshSentCount(sheetState));
   const queue = loadSendQueue();
   const pendingQueued = queue.filter((q) => q.status === "queued").length;
 
@@ -771,6 +783,40 @@ export interface StatelessCloudTickResult {
   todaysTarget: number;
 }
 
+/** Sends one Sunday-queued mail from the sheet. Returns 1 if it went out. */
+async function sendNextSheetQueued(row: SheetLeadRow, now: Date): Promise<number> {
+  const ist = getISTParts(now);
+  const stamped: SheetLeadRow = {
+    ...row,
+    sentDateIst: `${ist.dateKey} ${ist.formattedTime}`,
+    status: "QUEUED",
+  };
+  const claim = await claimEmailInSheet(stamped);
+  if (!claim.claimed) return 0;
+
+  try {
+    const { t, h } = JSON.parse(row.draft ?? "") as { t: string; h: string };
+    const [, senderName, senderEmail] = row.sender.match(/^(.*?)\s*<(.+)>$/) ?? [];
+    if (!senderEmail) throw new Error("Queued row has no sender.");
+    await sendEmailViaProvider({
+      toEmail: row.email,
+      toName: row.contactName,
+      subject: row.subjectLine,
+      bodyText: t,
+      bodyHtml: h,
+      senderName,
+      senderEmail,
+      replyToEmail: process.env.OUTREACH_REPLY_TO_EMAIL?.trim() || senderEmail,
+    });
+  } catch (err) {
+    console.error("Queued send failed:", err instanceof Error ? err.message : err);
+    await syncRowsToGoogleSheet([{ ...stamped, status: "FAILED" }]);
+    return 0;
+  }
+  await syncRowsToGoogleSheet([{ ...stamped, status: "SENT" }]);
+  return 1;
+}
+
 /**
  * Stateless cloud pacer for Vercel Serverless Cron (called every 5 mins during 12:00–5:00 PM IST).
  * Uses Google Sheets as the persistent ledger: sends 1 fresh Apollo lead per 5-minute tick
@@ -791,9 +837,11 @@ export async function runStatelessCloudSendTick(
 
   const history = loadOutreachHistory();
   const dailyStats = getOrCreateDailyStats(history, todayKey);
-  const sentToday = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
+  let sentToday = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
+  const freshSentToday = Math.max(dailyStats.leadsEmailed, freshSentCount(sheetState));
+  const sundaySlot = isSundayQueueSlotIST(now);
 
-  if (!inWindow) {
+  if (!inWindow && !sundaySlot) {
     return {
       executed: false,
       reason: "outside_12_to_5_ist_window",
@@ -804,11 +852,30 @@ export async function runStatelessCloudSendTick(
     };
   }
 
-  if (sentToday >= todaysTarget) {
+  // One queued mail plus one fresh mail per tick fits both sets into the 5-hour window.
+  let queuedSent = 0;
+  if (inWindow && sheetState.nextQueued) {
+    queuedSent = await sendNextSheetQueued(sheetState.nextQueued, now);
+    sentToday += queuedSent;
+  }
+
+  if (sundaySlot) {
+    const queued = sheetState.queuedCount;
+    // An outdated Apps Script cannot store drafts or report the queue size: queue nothing.
+    const reason =
+      queued === undefined
+        ? "apps_script_outdated"
+        : queued >= todaysTarget
+        ? "sunday_queue_full"
+        : null;
+    if (reason) {
+      return { executed: false, reason, sent: 0, failed: 0, sentToday, todaysTarget };
+    }
+  } else if (freshSentToday >= todaysTarget) {
     return {
       executed: false,
       reason: "daily_target_reached",
-      sent: 0,
+      sent: queuedSent,
       failed: 0,
       sentToday,
       todaysTarget,
@@ -819,7 +886,7 @@ export async function runStatelessCloudSendTick(
     return {
       executed: false,
       reason: "no_target_queries",
-      sent: 0,
+      sent: queuedSent,
       failed: 0,
       sentToday,
       todaysTarget,
@@ -833,12 +900,13 @@ export async function runStatelessCloudSendTick(
     query: queryUsed,
     limit: 1,
     forceSendNow: false,
+    sundayQueue: sundaySlot,
   });
 
   return {
     executed: true,
     queryUsed,
-    sent: summary.sentCount,
+    sent: queuedSent + summary.sentCount,
     failed: summary.failedCount,
     sentToday: sentToday + summary.sentCount,
     todaysTarget,

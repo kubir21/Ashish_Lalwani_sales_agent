@@ -44,7 +44,8 @@ var ACTIVE_HEADERS = [
   "Archetype / Source",
   "Subject Line",
   "Sender",
-  "Apollo Person ID"
+  "Apollo Person ID",
+  "Draft"
 ];
 
 var ARCHIVE_HEADERS = [
@@ -88,6 +89,11 @@ function initWorkbook_() {
   var archive = ensureTab_(ss, ARCHIVE_TAB, ARCHIVE_HEADERS);
   var metrics = ensureTab_(ss, METRICS_TAB, METRICS_HEADERS);
   var suppress = ensureTab_(ss, SUPPRESS_TAB, SUPPRESS_HEADERS);
+
+  // Sheets created before Sunday queuing lack the Draft header.
+  if (!active.getRange(1, ACTIVE_HEADERS.length).getValue()) {
+    active.getRange(1, ACTIVE_HEADERS.length).setValue("Draft");
+  }
 
   // Remove untouched default "Sheet1" if our 3 tabs exist
   var defaultSheet = ss.getSheetByName("Sheet1");
@@ -170,7 +176,8 @@ function rowToCells_(item, status) {
     item.archetypeSource || "",
     item.subjectLine || "",
     item.sender || "",
-    item.apolloPersonId || ""
+    item.apolloPersonId || "",
+    item.draft || ""
   ];
 }
 
@@ -185,6 +192,9 @@ function doGet(e) {
     var knownPersonIdsMap = {};
     var sentTodayCount = 0;
     var companiesToday = {};
+    var sentFromQueueTodayCount = 0;
+    var queuedRows = [];
+    var suppressedEmails = readSuppressed_(wb);
 
     var activeLastRow = wb.active.getLastRow();
     var activeCount = Math.max(0, activeLastRow - 1);
@@ -202,6 +212,11 @@ function doGet(e) {
           sentTodayCount++;
           var company = String(row[5] || "").trim().toLowerCase();
           if (company) companiesToday[company] = true;
+          if (String(row[9] || "").indexOf("[sunday-queue]") !== -1) sentFromQueueTodayCount++;
+        }
+        // Rows with a saved draft wait to be sent on the next sending day.
+        if (status === "QUEUED" && row[13] && suppressedEmails.indexOf(email) === -1) {
+          queuedRows.push(row);
         }
       }
     }
@@ -221,7 +236,6 @@ function doGet(e) {
       }
     }
 
-    var suppressedEmails = readSuppressed_(wb);
     for (var sIdx = 0; sIdx < suppressedEmails.length; sIdx++) {
       knownEmailsMap[suppressedEmails[sIdx]] = true;
     }
@@ -248,6 +262,22 @@ function doGet(e) {
       sentTodayCount: sentTodayCount,
       companiesTodayCount: Object.keys(companiesToday).length,
       summaryLoggedToday: summaryLoggedToday,
+      queuedCount: queuedRows.length,
+      sentFromQueueTodayCount: sentFromQueueTodayCount,
+      nextQueued: queuedRows.length ? {
+        campaignQuery: String(queuedRows[0][2]),
+        contactName: String(queuedRows[0][3]),
+        title: String(queuedRows[0][4]),
+        company: String(queuedRows[0][5]),
+        location: String(queuedRows[0][6]),
+        email: String(queuedRows[0][7]),
+        emailType: String(queuedRows[0][8]),
+        archetypeSource: String(queuedRows[0][9]),
+        subjectLine: String(queuedRows[0][10]),
+        sender: String(queuedRows[0][11]),
+        apolloPersonId: String(queuedRows[0][12]),
+        draft: String(queuedRows[0][13])
+      } : null,
       cycleStartedAt: wb.props.getProperty("CYCLE_STARTED_AT"),
       config: readConfig_(wb)
     });
@@ -384,21 +414,7 @@ function doPost(e) {
       for (var r = 0; r < rows.length; r++) {
         var item = rows[r];
         var normalizedEmail = String(item.email || "").trim().toLowerCase();
-        var cells = [
-          item.sentDateIst || "",
-          item.status || "QUEUED",
-          item.campaignQuery || "",
-          item.contactName || "",
-          item.title || "",
-          item.company || "",
-          item.location || "",
-          normalizedEmail,
-          item.emailType || "corporate",
-          item.archetypeSource || "",
-          item.subjectLine || "",
-          item.sender || "",
-          item.apolloPersonId || ""
-        ];
+        var cells = rowToCells_(item);
 
         var existingRowNum = emailToRowIndex[normalizedEmail];
         if (existingRowNum) {
@@ -510,11 +526,11 @@ function pingVercelOutreachCron() {
   var now = new Date();
   var istMs = now.getTime() + (5 * 60 + 30) * 60 * 1000;
   var ist = new Date(istMs);
-  var day = ist.getUTCDay(); // 0 = Sunday
   var hour = ist.getUTCHours();
   var min = ist.getUTCMinutes();
 
-  var inSendWindow = day !== 0 && hour >= 12 && hour < 17;
+  // Sundays ping too: the app only queues then, it does not send.
+  var inSendWindow = hour >= 12 && hour < 17;
   var inSummarySlot = hour === 21 && min < 10;
   if (!inSendWindow && !inSummarySlot) return;
 

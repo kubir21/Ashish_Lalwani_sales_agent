@@ -92,6 +92,19 @@ export function isWithinSendWindowIST(
 }
 
 /**
+ * Sunday 12:00-5:00 PM IST, when leads are queued instead of sent.
+ */
+export function isSundayQueueSlotIST(now: Date = new Date()): boolean {
+  const parts = getISTParts(now);
+  return (
+    parts.weekday === 0 &&
+    parts.hour >= 12 &&
+    parts.hour < 17 &&
+    !isWithinSendWindowIST(now)
+  );
+}
+
+/**
  * Returns true only during 21:00–21:14 IST, the single slot in which the daily report may go out.
  */
 export function isSummaryTimeIST(now: Date = new Date()): boolean {

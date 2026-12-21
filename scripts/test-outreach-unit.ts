@@ -30,6 +30,7 @@ import {
   getThirtyDayCycleInfo,
   getTodaysSendTarget,
   isSummaryTimeIST,
+  isSundayQueueSlotIST,
   isWithinSendWindowIST,
   isWithinSlidingWindowDays,
   parseISTDateString,
@@ -222,6 +223,11 @@ async function run() {
   if (prevGoogle) process.env.GOOGLE_API_KEY = prevGoogle;
 
   // 8. Test IST 12:00 PM – 5:00 PM send window & 9:00 PM summary boundaries
+  // Sunday 13 Dec 2026, 13:00 IST queues; Monday, Sunday 17:00 and Sunday 11:59 do not.
+  assert.equal(isSundayQueueSlotIST(new Date("2026-12-13T07:30:00Z")), true);
+  assert.equal(isSundayQueueSlotIST(new Date("2026-12-14T07:30:00Z")), false);
+  assert.equal(isSundayQueueSlotIST(new Date("2026-12-13T11:30:00Z")), false);
+  assert.equal(isSundayQueueSlotIST(new Date("2026-12-13T06:29:00Z")), false);
   assert.equal(isWithinSendWindowIST(new Date("2026-12-09T06:29:00Z"), true), false);
   assert.equal(isWithinSendWindowIST(new Date("2026-12-09T06:30:00Z"), true), true);
   assert.equal(isWithinSendWindowIST(new Date("2026-12-09T11:29:00Z"), true), true);

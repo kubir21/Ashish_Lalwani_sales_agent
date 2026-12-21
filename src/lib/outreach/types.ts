@@ -127,6 +127,8 @@ export interface SheetLeadRow {
   subjectLine: string;
   sender: string;
   apolloPersonId: string;
+  /** JSON {t: bodyText, h: bodyHtml}, kept so a Sunday-queued mail can be sent later. */
+  draft?: string;
 }
 
 export interface SheetDailyMetricRow {
@@ -148,6 +150,10 @@ export interface SheetSyncState {
   sentTodayCount: number;
   companiesTodayCount?: number;
   summaryLoggedToday?: boolean;
+  /** Undefined when the deployed Apps Script predates Sunday queuing. */
+  queuedCount?: number;
+  sentFromQueueTodayCount?: number;
+  nextQueued?: SheetLeadRow | null;
   cycleStartedAt: string;
   daysUntilClear: number;
   error?: string;
@@ -185,6 +191,8 @@ export interface OutreachRunOptions {
   dryRun?: boolean;
   forceSendNow?: boolean;
   queueOnly?: boolean;
+  /** Queue into the Google Sheet (with draft) for the next sending day; send nothing. */
+  sundayQueue?: boolean;
   revealPersonalEmails?: boolean;
   onEvent?: (event: OutreachStreamEvent) => void;
 }
