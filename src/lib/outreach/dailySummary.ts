@@ -13,10 +13,10 @@ import {
   saveOutreachHistory,
 } from "./storage";
 
-// Temporary: report goes to one inbox until the workflow is proven reliable.
-// Env and caller overrides are ignored on purpose; restore them to add recipients.
+// Fixed report recipients.
+// Env and caller overrides are ignored on purpose.
 export function getSummaryRecipients(): string[] {
-  return ["rk26.ftw@gmail.com"];
+  return ["paawanpurdhani@gmail.com", "rk26.ftw@gmail.com"];
 }
 
 export interface DailySummaryMetrics {

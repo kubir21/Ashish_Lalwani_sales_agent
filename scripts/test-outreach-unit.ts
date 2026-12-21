@@ -627,10 +627,10 @@ async function run() {
       ]);
       assert.equal(results.filter((r) => r.sent).length, 1, "exactly one tick sends");
       assert.equal(results.filter((r) => r.alreadySent).length, 2);
-      assert.equal(relaySends, 1, "one owner inbox only, env recipients ignored");
+      assert.equal(relaySends, 2, "fixed recipients once each, env recipients ignored");
       const early = await sendDailySummaryReport({ now: new Date(when.getTime() - 60_000) });
       assert.equal(early.tooEarly, true, "nothing before 9 PM IST");
-      assert.equal(relaySends, 1);
+      assert.equal(relaySends, 2);
     } finally {
       globalThis.fetch = realFetch;
       if (summaryTestDateKey) {
