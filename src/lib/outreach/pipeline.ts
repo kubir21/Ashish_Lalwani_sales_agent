@@ -5,6 +5,7 @@ import {
   buildSheetLeadRow,
   claimEmailInSheet,
   fetchSheetState,
+  getGoogleSheetMode,
   pushConfigToSheet,
   rotateGoogleSheetThirtyDays,
   syncRowsToGoogleSheet,
@@ -287,8 +288,10 @@ export async function runOneStepOutreach(
         stage: "queuing",
         message: `${queueReason}: ${contact.fullName} <${targetEmail}>...`,
       });
-      // The sheet row is the Sunday queue; a second local copy would be counted wrongly.
-      if (!sundayQueue) queue.push({
+      // With the sheet webhook, the row and its draft are the queue: local files do not survive
+      // on Vercel, and a second copy would be counted twice.
+      const sheetQueue = !testEmailOverride && getGoogleSheetMode() === "webhook";
+      if (!sundayQueue && !sheetQueue) queue.push({
         id: randomUUID().slice(0, 10),
         runId,
         query,
@@ -314,8 +317,9 @@ export async function runOneStepOutreach(
           senderName,
           senderEmail,
         });
-        if (sundayQueue) {
-          row.archetypeSource += " [sunday-queue]";
+        // The tag sends Sunday mails on top of the next day's target; others count toward it.
+        if (sundayQueue) row.archetypeSource += " [sunday-queue]";
+        if (sundayQueue || sheetQueue) {
           row.draft = JSON.stringify({ t: draft.bodyText, h: draft.bodyHtml });
         }
         sheetRowsToSync.push(row);
@@ -708,7 +712,10 @@ export async function ensureDailyTargetQueued(options?: {
   const config = loadOutreachConfig();
   const sentToday = Math.max(dailyStats.leadsEmailed, freshSentCount(sheetState));
   const queue = loadSendQueue();
-  const pendingQueued = queue.filter((q) => q.status === "queued").length;
+  const pendingQueued = Math.max(
+    queue.filter((q) => q.status === "queued").length,
+    sheetState.queuedCount ?? 0
+  );
 
   const todaysTarget = getTodaysSendTarget(
     todayKey,
@@ -762,14 +769,13 @@ export async function ensureDailyTargetQueued(options?: {
     dryRun: options?.dryRun,
   });
 
-  const updatedQueue = loadSendQueue();
   return {
     toppedUp: true,
     queryUsed: queryToRun,
     queuedAdded: summary.queuedCount ?? 0,
     todaysTarget,
     sentToday,
-    pendingQueued: updatedQueue.filter((q) => q.status === "queued").length,
+    pendingQueued: pendingQueued + (summary.queuedCount ?? 0),
   };
 }
 

@@ -162,19 +162,25 @@ function readConfig_(wb) {
   }
 }
 
+// Text from Apollo must never run as a formula: a leading apostrophe keeps the cell plain text.
+function safe_(value) {
+  var s = String(value || "");
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
 function rowToCells_(item, status) {
   return [
     item.sentDateIst || "",
     status || item.status || "QUEUED",
-    item.campaignQuery || "",
-    item.contactName || "",
-    item.title || "",
-    item.company || "",
-    item.location || "",
+    safe_(item.campaignQuery),
+    safe_(item.contactName),
+    safe_(item.title),
+    safe_(item.company),
+    safe_(item.location),
     String(item.email || "").trim().toLowerCase(),
     item.emailType || "corporate",
     item.archetypeSource || "",
-    item.subjectLine || "",
+    safe_(item.subjectLine),
     item.sender || "",
     item.apolloPersonId || "",
     item.draft || ""
@@ -210,7 +216,8 @@ function doGet(e) {
         var skip = status !== "FAILED" || (dateKey && sentDate.indexOf(dateKey) === 0);
         if (email && skip) knownEmailsMap[email] = true;
         if (pid && skip) knownPersonIdsMap[pid] = true;
-        if (status === "SENT" && dateKey && sentDate.indexOf(dateKey) === 0) {
+        // SENDING counts too: the mail may have gone out before the status update failed.
+        if ((status === "SENT" || status === "SENDING") && dateKey && sentDate.indexOf(dateKey) === 0) {
           sentTodayCount++;
           var company = String(row[5] || "").trim().toLowerCase();
           if (company) companiesToday[company] = true;
@@ -467,9 +474,16 @@ function doPost(e) {
       var newCycle = body.newCycleStartedAt || new Date().toISOString();
       var activeRowsCount = Math.max(0, wb.active.getLastRow() - 1);
       var archived = 0;
+      var allRows = activeRowsCount > 0
+        ? wb.active.getRange(2, 1, activeRowsCount, ACTIVE_HEADERS.length).getValues()
+        : [];
+      // Queued rows with a draft are still waiting to be sent: they stay on the active tab.
+      var waiting = allRows.filter(function (row) {
+        return String(row[1] || "").trim().toUpperCase() === "QUEUED" && row[13];
+      });
 
       if (mode === "archive_and_clear" && activeRowsCount > 0) {
-        var activeData = wb.active.getRange(2, 1, activeRowsCount, ACTIVE_HEADERS.length).getValues();
+        var activeData = allRows.filter(function (row) { return waiting.indexOf(row) === -1; });
         var archiveBatch = [];
         for (var a = 0; a < activeData.length; a++) {
           var rowData = activeData[a];
@@ -478,7 +492,7 @@ function doPost(e) {
             archiveBatch.push([
               rowEmail,
               String(rowData[12] || "").trim(),
-              String(rowData[5] || "").trim(),
+              safe_(String(rowData[5] || "").trim()),
               String(rowData[0] || "").trim(),
               newCycle
             ]);
@@ -498,6 +512,9 @@ function doPost(e) {
 
       if (activeRowsCount > 0) {
         wb.active.getRange(2, 1, activeRowsCount, ACTIVE_HEADERS.length).clearContent();
+      }
+      if (waiting.length > 0) {
+        wb.active.getRange(2, 1, waiting.length, ACTIVE_HEADERS.length).setValues(waiting);
       }
       wb.props.setProperty("CYCLE_STARTED_AT", newCycle);
 

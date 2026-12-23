@@ -480,7 +480,7 @@ export async function fetchSheetState(options?: {
       const skip = status !== "FAILED" || sentDate.startsWith(todayKey);
       if (email && skip && withinWindow) knownEmails.add(email);
       if (personId && skip && withinWindow) knownPersonIds.add(personId);
-      if (status === "SENT" && sentDate.startsWith(todayKey)) {
+      if ((status === "SENT" || status === "SENDING") && sentDate.startsWith(todayKey)) {
         sentTodayCount += 1;
       }
     }

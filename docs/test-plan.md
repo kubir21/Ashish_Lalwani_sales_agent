@@ -1,6 +1,6 @@
 # Outreach Agent: Test Strategy and Plan
 
-Status: phases 0 to 2 done; D5 fixed. Baseline commit: `01d2361`. Date: 23 December 2026.
+Status: phases 0 to 4 done, D1 to D7 fixed. Phase 5 (automated dashboard tests) not started; every button was checked by hand on fake services. Baseline commit: `01d2361`. Date: 23 December 2026.
 
 ### 1. Executive Summary
 
@@ -61,11 +61,13 @@ Score = impact (1-5) x likelihood (1-5).
 
 | ID | Finding | Effect |
 |---|---|---|
-| D1 | `history/route.ts` counts only the local queue, not the sheet's Sunday queue | Dashboard will show "Queued: 0" on Sunday |
-| D2 | A row stays `SENDING` if the sheet update fails after the mail is sent, and `SENDING` is not counted as sent | Undercount, so the daily cap can be exceeded |
-| D3 | A cell value starting with `=` from Apollo is written to the sheet as is | Google Sheets may treat it as a formula |
-| D4 | On a 30-day reset, unsent `QUEUED` rows move to the archive | Those leads are lost and blocked for 30 days |
+| D1 | **Fixed.** The dashboard counted only the local queue, not the sheet's Sunday queue | Showed "Queued: 0" on Sunday |
+| D2 | **Fixed.** A row stuck on `SENDING` was not counted as sent | The daily cap could be exceeded |
+| D3 | **Fixed.** A value starting with `=` from Apollo was written as is | Google Sheets could run it as a formula |
+| D4 | **Fixed.** A 30-day reset archived unsent `QUEUED` rows | Those leads were lost and blocked for 30 days |
 | D5 | **Fixed**, needs the sheet script pasted again. A `FAILED` address was picked again on every tick | One bad address could stop sending for its search target |
+| D6 | **Fixed.** "Sync Sheet" rewrote rows already on the sheet from local history | Details blanked, or a sent row turned back into queued |
+| D7 | **Fixed.** Leads queued from the dashboard were saved without a draft, only in a local file | On Vercel they were never sent |
 
 ### 5. Coverage Map
 

@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
       Object.keys(history.sentEmails).length,
       sheetState.knownEmails.length
     ),
-    queuedCount: pendingQueued,
+    queuedCount: Math.max(pendingQueued, sheetState.queuedCount ?? 0),
     inSendWindow: isWithinSendWindowIST(),
     istTime: ist.formattedTime,
     istDate: ist.formattedDate,

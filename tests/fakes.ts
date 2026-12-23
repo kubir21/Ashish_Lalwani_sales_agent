@@ -1,0 +1,198 @@
+/**
+ * Fake Apollo, mail and spreadsheet (running the real Apps Script). Nothing leaves this machine.
+ */
+import { tmp } from "./isolate";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { mock } from "node:test";
+
+Object.assign(process.env, {
+  CRON_SECRET: "test-secret",
+  GSHEET_WEBHOOK_URL: "https://sheet.test/exec",
+  APOLLO_API_KEY: "test",
+  BREVO_API_KEY: "test",
+});
+
+// IST times in the week of the first Sunday queue.
+export const SUNDAY_1PM = "2026-12-27T13:00:00+05:30";
+export const MONDAY_1PM = "2026-12-28T13:00:00+05:30";
+
+// ---- fake spreadsheet, running the real Apps Script ----------------------
+type Cell = string | number;
+export let tabs: Record<string, ReturnType<typeof fakeTab>> = {};
+let props: Record<string, string> = {};
+
+function fakeTab() {
+  const rows: Cell[][] = [];
+  return {
+    rows,
+    getLastRow: () => rows.length,
+    appendRow: (r: Cell[]) => rows.push([...r]),
+    deleteRow: (n: number) => rows.splice(n - 1, 1),
+    setFrozenRows() {},
+    getRange(r: number, c: number, n = 1, w = 1) {
+      const range = {
+        getValues: () =>
+          Array.from({ length: n }, (_, i) =>
+            Array.from({ length: w }, (_, j) => rows[r - 1 + i]?.[c - 1 + j] ?? "")
+          ),
+        getValue: () => rows[r - 1]?.[c - 1] ?? "",
+        setValue: (v: Cell) => {
+          (rows[r - 1] ||= [])[c - 1] = v;
+          return range;
+        },
+        setValues: (values: Cell[][]) => {
+          values.forEach((line, i) =>
+            line.forEach((v, j) => ((rows[r - 1 + i] ||= [])[c - 1 + j] = v))
+          );
+          return range;
+        },
+        clearContent: () => {
+          rows.splice(r - 1, n);
+          return range;
+        },
+        setFontWeight: () => range,
+        setBackground: () => range,
+        setFontColor: () => range,
+      };
+      return range;
+    },
+  };
+}
+
+const spreadsheet = {
+  getSheetByName: (name: string) => tabs[name],
+  insertSheet: (name: string) => (tabs[name] = fakeTab()),
+  getSheets: () => Object.values(tabs),
+  getUrl: () => "https://sheet.test/view",
+};
+const script = vm.createContext({
+  get Date() {
+    return globalThis.Date; // follows the mocked clock
+  },
+  SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
+  PropertiesService: {
+    getDocumentProperties: () => ({
+      getProperty: (k: string) => props[k] ?? null,
+      setProperty: (k: string, v: string) => (props[k] = v),
+    }),
+  },
+  LockService: { getDocumentLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  ContentService: {
+    createTextOutput: (text: string) => ({ setMimeType: () => JSON.parse(text) }),
+    MimeType: {},
+  },
+});
+vm.runInContext(fs.readFileSync("scripts/google-apps-script.js", "utf-8"), script);
+export const gas = script as unknown as {
+  doGet(e: unknown): Record<string, unknown>;
+  doPost(e: unknown): Record<string, unknown>;
+};
+
+// ---- fake network ---------------------------------------------------------
+export const LEADS = ["Asha Rao", "Vikram Sethi", "Neha Kapoor", "Rohan Mehta"].map((name, i) => ({
+  id: `p${i}`,
+  name,
+  first_name: name.split(" ")[0],
+  last_name: name.split(" ")[1],
+  title: "Director",
+  seniority: "director",
+  email: `${name.toLowerCase().replace(" ", ".")}@company${i}.example`,
+  email_status: "verified",
+  city: "Delhi",
+  country: "India",
+  organization: { name: `Company ${i} Realty` },
+}));
+
+interface Mail {
+  to: string;
+  subject: string;
+  text: string;
+}
+export let mails: Mail[] = [];
+export const faults = { claim: false, mailTo: "", outdatedScript: false };
+
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(String(input));
+  const body = init?.body ? JSON.parse(String(init.body)) : {};
+
+  if (url.host === "sheet.test") {
+    if (init?.method !== "POST") {
+      const state = gas.doGet({ parameter: Object.fromEntries(url.searchParams) });
+      if (faults.outdatedScript) {
+        delete state.queuedCount;
+        delete state.nextQueued;
+      }
+      return Response.json(state);
+    }
+    if (faults.claim && body.action === "claim_email") return new Response("down", { status: 500 });
+    return Response.json(gas.doPost({ postData: { contents: JSON.stringify(body) } }));
+  }
+  if (url.pathname.endsWith("/mixed_people/api_search")) {
+    return Response.json({ people: body.page === 1 ? LEADS : [] });
+  }
+  if (url.pathname.endsWith("/people/bulk_match")) {
+    return Response.json({
+      matches: body.details.map((d: { id: string }) => LEADS.find((l) => l.id === d.id)),
+    });
+  }
+  if (url.host === "api.brevo.com") {
+    if (body.to[0].email === faults.mailTo) {
+      return Response.json({ message: "rejected" }, { status: 400 });
+    }
+    mails.push({ to: body.to[0].email, subject: body.subject, text: body.textContent });
+    return Response.json({ messageId: "m" });
+  }
+  throw new Error(`Unfaked network call: ${url.host}${url.pathname}`);
+}) as typeof fetch;
+
+// ---- helpers --------------------------------------------------------------
+/** A fresh Vercel instance: no local files, no cached sheet state. */
+export async function coldStart() {
+  fs.rmSync(path.join(tmp, "ashish_outreach_data"), { recursive: true, force: true });
+  (await import("../src/lib/outreach/gsheet")).invalidateSheetCache();
+}
+
+export async function ping(at: string) {
+  mock.timers.reset();
+  mock.timers.enable({ apis: ["Date"], now: new Date(at) });
+  (await import("../src/lib/outreach/gsheet")).invalidateSheetCache();
+  const { GET } = await import("../src/app/api/outreach/cron/route");
+  const req = new Request("https://app.test/api/outreach/cron", {
+    headers: { authorization: "Bearer test-secret" },
+  });
+  const res = await GET(req as never);
+  assert.equal(res.status, 200);
+  return res.json();
+}
+
+export function setDailyTarget(n: number) {
+  gas.doPost({
+    postData: {
+      contents: JSON.stringify({
+        action: "set_config",
+        config: {
+          targetQueries: ["real estate companies in Delhi"],
+          dailyTargetMin: n,
+          dailyTargetMax: n,
+        },
+      }),
+    },
+  });
+}
+
+/** Active_Outreach data rows. Columns: 1 status, 7 email, 13 draft. */
+export const rows = () => (tabs.Active_Outreach?.rows.slice(1) ?? []).filter((r) => r[7]);
+export const statuses = () => rows().map((r) => r[1]);
+
+export async function reset() {
+  tabs = {};
+  props = {};
+  mails = [];
+  Object.assign(faults, { claim: false, mailTo: "", outdatedScript: false });
+  await coldStart();
+  setDailyTarget(10);
+}
+

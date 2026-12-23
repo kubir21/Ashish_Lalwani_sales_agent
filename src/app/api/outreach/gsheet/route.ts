@@ -115,7 +115,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const syncRes = await syncRowsToGoogleSheet(rows);
+    const known = new Set((await fetchSheetState({ forceRefresh: true })).knownEmails);
+    const missing = rows.filter((r) => !known.has(r.email));
+    // Nothing missing is a success, not "no sheet connected".
+    const syncRes = missing.length
+      ? await syncRowsToGoogleSheet(missing)
+      : { synced: isGoogleSheetConfigured(), count: 0 };
     const state = await fetchSheetState({ forceRefresh: true });
     return NextResponse.json({
       ok: true,

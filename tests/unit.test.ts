@@ -1,3 +1,5 @@
+import { dataDir } from "./isolate";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -67,8 +69,18 @@ function makeContact(overrides: Partial<OutreachContact>): OutreachContact {
   };
 }
 
-async function run() {
-  // 1. Test expanded query parser fallback
+const founderContact = makeContact({
+  firstName: "Amit",
+  fullName: "Amit Verma",
+  title: "Co-Founder & CEO",
+  seniority: "founder",
+  companyName: "Zomato India Pvt. Ltd.",
+  city: "Gurugram",
+  country: "India",
+});
+const founderMail = buildRelevantBackupEmail(founderContact, "Alina");
+
+test("expanded query parser fallback", async () => {
   const parsedDelhi = fallbackParseQuery("tech industries in Delhi");
   assert.ok(parsedDelhi.q_organization_keyword_tags.includes("information technology"));
   assert.ok(parsedDelhi.person_locations.includes("Delhi, India"));
@@ -83,13 +95,15 @@ async function run() {
   assert.ok(parsedHyd.q_organization_keyword_tags.includes("pharmaceuticals"));
   assert.ok(parsedHyd.person_locations.includes("Hyderabad, India"));
   assert.ok(parsedHyd.person_titles.includes("CFO"));
+});
 
-  // 2. Test junk email rejection
+test("junk email rejection", async () => {
   assert.equal(isJunkOrInvalidEmail("info@company.com"), true);
   assert.equal(isJunkOrInvalidEmail("careers@company.in"), true);
   assert.equal(isJunkOrInvalidEmail("ankit.sharma@techcorp.in"), false);
+});
 
-  // 3. Test corporate-first -> personal-email fallback
+test("corporate-first -> personal-email fallback", async () => {
   assert.deepEqual(selectBestEmail("ankit@techcorp.in", ["ankit.personal@gmail.com"]), {
     email: "ankit@techcorp.in",
     emailType: "corporate",
@@ -103,8 +117,9 @@ async function run() {
     emailType: "personal",
   });
   assert.deepEqual(selectBestEmail(null, []), { email: null, emailType: null });
+});
 
-  // 4. Test HTML email rendering & Alina signature
+test("HTML email rendering & Alina signature", async () => {
   const html = buildEmailHtml(
     "Hi Ankit,\n\nI'm Alina, from Ashish Lalwani's team.\n\nSee ashishlalwani.com for briefs.",
     "Alina"
@@ -112,8 +127,9 @@ async function run() {
   assert.ok(html.includes("Alina"));
   assert.ok(html.includes("Office of Ashish Lalwani"));
   assert.ok(html.includes('href="https://ashishlalwani.com/"'));
+});
 
-  // 5. Test deterministic classification & backup email relevance across all 4 archetypes + 3 geo segments
+test("deterministic classification & backup email relevance across all 4 archetypes + 3 geo segments", async () => {
   const hniContact = makeContact({
     firstName: "Syed",
     fullName: "Syed Ali",
@@ -129,20 +145,10 @@ async function run() {
   assert.ok(hniMail.subject.includes("Al Noor Holdings"));
   assert.ok(hniMail.bodyText.includes("Emaar, Nakheel, Sobha"));
 
-  const founderContact = makeContact({
-    firstName: "Amit",
-    fullName: "Amit Verma",
-    title: "Co-Founder & CEO",
-    seniority: "founder",
-    companyName: "Zomato India Pvt. Ltd.",
-    city: "Gurugram",
-    country: "India",
-  });
   const founderClass = classifyProspect(founderContact);
   assert.equal(founderClass.archetype, "founder_ceo");
   assert.equal(founderClass.geoSegment, "india_nri");
   assert.equal(founderClass.cleanCompanyName, "Zomato");
-  const founderMail = buildRelevantBackupEmail(founderContact, "Alina");
   assert.ok(founderMail.subject.includes("Zomato"));
   assert.ok(
     founderMail.bodyText.includes("NRIs, in Gurugram") || founderMail.bodyText.includes("NRIs")
@@ -172,8 +178,9 @@ async function run() {
   const uaeMail = buildRelevantBackupEmail(uaeContact, "Alina");
   assert.ok(!uaeMail.bodyText.includes("NRI"));
   assert.ok(uaeMail.bodyText.includes("Dubai-based executives"));
+});
 
-  // 6. Test Apollo name normalization & quality validator (exact person addressing, zero Ranbir/placeholders)
+test("Apollo name normalization & quality validator (exact person addressing, zero Ranbir/placeholders)", async () => {
   assert.equal(cleanFirstName("Dr.", "Dr. Vikram Mehta"), "Vikram");
   assert.equal(cleanFirstName("K.", "K. Siddharth"), "Siddharth");
   assert.equal(cleanFirstName("SANDEEP", "SANDEEP GAUR"), "Sandeep");
@@ -210,8 +217,9 @@ async function run() {
     ),
     true
   );
+});
 
-  // 7. Test offline drafter falls back cleanly when GEMINI_API_KEY is absent
+test("offline drafter falls back cleanly when GEMINI_API_KEY is absent", async () => {
   const prevGemini = process.env.GEMINI_API_KEY;
   const prevGoogle = process.env.GOOGLE_API_KEY;
   delete process.env.GEMINI_API_KEY;
@@ -221,8 +229,9 @@ async function run() {
   assert.equal(offlineMail.angle, "founder_ceo");
   if (prevGemini) process.env.GEMINI_API_KEY = prevGemini;
   if (prevGoogle) process.env.GOOGLE_API_KEY = prevGoogle;
+});
 
-  // 8. Test IST 12:00 PM – 5:00 PM send window & 9:00 PM summary boundaries
+test("IST 12:00 PM – 5:00 PM send window & 9:00 PM summary boundaries", async () => {
   // Sunday 13 Dec 2026, 13:00 IST queues; Monday, Sunday 17:00 and Sunday 11:59 do not.
   assert.equal(isSundayQueueSlotIST(new Date("2026-12-13T07:30:00Z")), true);
   assert.equal(isSundayQueueSlotIST(new Date("2026-12-14T07:30:00Z")), false);
@@ -241,8 +250,9 @@ async function run() {
     assert.equal(isSummaryTimeIST(new Date(odd)), false, odd);
   }
   assert.equal(getISTParts(new Date("2026-12-09T15:30:00Z")).dateKey, "2026-12-09");
+});
 
-  // 9. Test 50–60 daily target band & human send delay jitter
+test("50–60 daily target band & human send delay jitter", async () => {
   for (let day = 1; day <= 31; day++) {
     const key = `2026-12-${String(day).padStart(2, "0")}`;
     const t1 = getTodaysSendTarget(key, 50, 60);
@@ -252,8 +262,9 @@ async function run() {
   }
   const jitter = getHumanSendDelayMs();
   assert.ok(jitter >= 210_000 && jitter <= 330_000);
+});
 
-  // 10. Test 30-day Google Sheet rotation boundary (29 days vs 30 days)
+test("30-day Google Sheet rotation boundary (29 days vs 30 days)", async () => {
   const startIso = "2026-11-09T00:00:00.000Z";
   const day29 = getThirtyDayCycleInfo(startIso, new Date("2026-12-08T12:00:00.000Z"));
   assert.equal(day29.elapsedDays, 29);
@@ -264,8 +275,9 @@ async function run() {
   assert.equal(day30.elapsedDays, 30);
   assert.equal(day30.daysRemaining, 0);
   assert.equal(day30.shouldRotate, true);
+});
 
-  // 11. Test 9 PM Daily Report HTML layout (with daily target & sheet link)
+test("9 PM Daily Report HTML layout (with daily target & sheet link)", async () => {
   const summaryMail = buildDailySummaryEmail({
     dateKey: "2026-12-09",
     formattedDate: "Wednesday, 09 December 2026",
@@ -282,13 +294,13 @@ async function run() {
   assert.ok(summaryMail.bodyHtml.includes("Leads Emailed"));
   assert.ok(summaryMail.bodyHtml.includes("Daily Target: 56"));
   assert.ok(summaryMail.bodyHtml.includes("docs.google.com/spreadsheets/d/mock123"));
+});
 
-  // 12. Test Google Sheet Webhook Two-Way Sync, 30-Day Rotation & Daily Target Cap Stop
+test("Google Sheet Webhook Two-Way Sync, 30-Day Rotation & Daily Target Cap Stop", async () => {
   const prevWebhook = process.env.GSHEET_WEBHOOK_URL;
   const origFetch = globalThis.fetch;
 
-  const dataDir = path.join(process.cwd(), "data");
-  const historyPath = path.join(dataDir, "outreach_history.json");
+    const historyPath = path.join(dataDir, "outreach_history.json");
   const queuePath = path.join(dataDir, "send_queue.json");
   const configPath = path.join(dataDir, "outreach_config.json");
 
@@ -513,8 +525,9 @@ async function run() {
     if (savedConfig !== null) fs.writeFileSync(configPath, savedConfig, "utf-8");
     else if (fs.existsSync(configPath)) fs.unlinkSync(configPath);
   }
+});
 
-  // 14. Test 30-day sliding window deduplication (Day 29 -> Day 32 still suppressed; Day 31+ eligible)
+test("30-day sliding window deduplication (Day 29 -> Day 32 still suppressed; Day 31+ eligible)", async () => {
   const day32Now = new Date("2026-12-31T08:00:00.000Z");
   const day29SentAt = new Date(day32Now.getTime() - 3 * 86_400_000).toISOString(); // 3 days ago
   const day0ExpiredSentAt = new Date(day32Now.getTime() - 31 * 86_400_000).toISOString(); // 31 days ago
@@ -554,8 +567,9 @@ async function run() {
   assert.equal(prunedCount, 1);
   assert.ok(slidingHistory.sentEmails["day29@example.com"]);
   assert.equal(slidingHistory.sentEmails["expired@example.com"], undefined);
+});
 
-  // 15. Test real estate queries (Delhi, Mumbai, Bangalore) & companySizeTier classification
+test("real estate queries (Delhi, Mumbai, Bangalore) & companySizeTier classification", async () => {
   const parsedBlr = fallbackParseQuery("real estate companies in Bangalore");
   assert.ok(parsedBlr.q_organization_keyword_tags.includes("real estate"));
   assert.ok(parsedBlr.person_locations.includes("Bengaluru, India"));
@@ -563,8 +577,9 @@ async function run() {
   assert.equal(classifyCompanySize(120), "mid_market");
   assert.equal(classifyCompanySize(500), "enterprise");
   assert.equal(classifyCompanySize(null), "unknown");
+});
 
-  // 16. Fail-closed API auth
+test("Fail-closed API auth", async () => {
   const env = process.env as Record<string, string | undefined>;
   const savedEnv = { n: env.NODE_ENV, c: env.CRON_SECRET, k: env.OUTREACH_ACCESS_KEY };
   const req = (h: Record<string, string>) => ({ headers: new Headers(h) });
@@ -585,15 +600,17 @@ async function run() {
   env.NODE_ENV = savedEnv.n;
   if (savedEnv.c === undefined) delete env.CRON_SECRET; else env.CRON_SECRET = savedEnv.c;
   if (savedEnv.k === undefined) delete env.OUTREACH_ACCESS_KEY; else env.OUTREACH_ACCESS_KEY = savedEnv.k;
+});
 
-  // 17. Opt-out footer in text and HTML for backup drafts
+test("Opt-out footer in text and HTML for backup drafts", async () => {
   const optContact = makeContact({ firstName: "Asha", fullName: "Asha Rao", companyName: "Acme Realty" });
   const optDraft = buildRelevantBackupEmail(optContact, "Alina");
   assert.ok(optDraft.bodyText.includes(OPT_OUT_LINE));
   assert.equal(optDraft.bodyText.split(OPT_OUT_LINE).length - 1, 1, "footer appears once in text");
   assert.ok(optDraft.bodyHtml.includes("unsubscribe"));
+});
 
-  // 18. Daily summary is sent exactly once, even when ticks race
+test("Daily summary is sent exactly once, even when ticks race", async () => {
   {
     const keep = {
       g: process.env.GSHEET_WEBHOOK_URL,
@@ -655,15 +672,17 @@ async function run() {
       }
     }
   }
+});
 
-  // Wrong-person addresses are rejected, normal corporate patterns pass
+test("Wrong-person addresses are rejected, normal corporate patterns pass", async () => {
   for (const [email, name] of [["anuj.kr@x.com","Anuj Kr"],["rkalyan@x.com","Rajesh Kalyan"],["yasin@x.net","Ozair Yasin"],["rk@x.com","Rajesh Kalyan"]]) {
     assert.equal(emailMatchesName(email, name), true, email);
   }
   assert.equal(emailMatchesName("katy.scheepers@eskom.co.za", "Govind Sadnani"), false);
   assert.equal(emailMatchesName("sudarsan@aratt.in", "CA Shanmugam"), false);
+});
 
-  // Employee levels map to Apollo's values and survive inside the target text
+test("Employee levels map to Apollo's values and survive inside the target text", async () => {
   for (const word of ["cxo", "C-Level", "CXO / C-suite", "CEO"]) assert.equal(toLevelCode(word), "c_suite", word);
   assert.equal(toLevelCode("Directors"), "director");
   assert.equal(toLevelCode("wizard"), null);
@@ -672,11 +691,4 @@ async function run() {
   assert.deepEqual(fallbackParseQuery(saved).person_seniorities, ["c_suite", "founder"]);
   assert.equal(fallbackParseQuery(saved).rawQuery, "real estate companies in Delhi");
   assert.equal(fallbackParseQuery("real estate companies in Delhi").person_seniorities.length, 6);
-
-  console.log("All outreach unit tests passed (including Google Sheet 30-day cycle & 50-60 daily target pacing).");
-}
-
-run().catch((err) => {
-  console.error(err);
-  process.exit(1);
 });
