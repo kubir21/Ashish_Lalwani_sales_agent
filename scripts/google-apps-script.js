@@ -206,8 +206,10 @@ function doGet(e) {
         var status = String(row[1] || "").trim().toUpperCase();
         var email = String(row[7] || "").trim().toLowerCase();
         var pid = String(row[12] || "").trim();
-        if (email && status !== "FAILED") knownEmailsMap[email] = true;
-        if (pid && status !== "FAILED") knownPersonIdsMap[pid] = true;
+        // A failed address sits out the rest of its day, else every ping picks it again.
+        var skip = status !== "FAILED" || (dateKey && sentDate.indexOf(dateKey) === 0);
+        if (email && skip) knownEmailsMap[email] = true;
+        if (pid && skip) knownPersonIdsMap[pid] = true;
         if (status === "SENT" && dateKey && sentDate.indexOf(dateKey) === 0) {
           sentTodayCount++;
           var company = String(row[5] || "").trim().toLowerCase();

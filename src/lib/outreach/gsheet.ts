@@ -476,8 +476,10 @@ export async function fetchSheetState(options?: {
       const email = (row[7] || "").trim().toLowerCase();
       const personId = (row[12] || "").trim();
       const withinWindow = !sentDate || isWithinSlidingWindowDays(sentDate, now, 30);
-      if (email && status !== "FAILED" && withinWindow) knownEmails.add(email);
-      if (personId && status !== "FAILED" && withinWindow) knownPersonIds.add(personId);
+      // A failed address sits out the rest of its day, else every tick picks it again.
+      const skip = status !== "FAILED" || sentDate.startsWith(todayKey);
+      if (email && skip && withinWindow) knownEmails.add(email);
+      if (personId && skip && withinWindow) knownPersonIds.add(personId);
       if (status === "SENT" && sentDate.startsWith(todayKey)) {
         sentTodayCount += 1;
       }
