@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
 
   let body: Record<string, unknown> = {};
   try {
-    body = await req.json();
+    body = (await req.json()) ?? {};
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
   }

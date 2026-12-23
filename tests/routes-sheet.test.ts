@@ -42,6 +42,7 @@ describe("routes", () => {
     assert.equal((await call("run", "POST", KEY, "{}")).status, 400);
     assert.equal((await call("targets", "POST", KEY, "{")).status, 400);
     assert.equal((await call("gsheet", "POST", KEY, '{"action":"nope"}')).status, 400);
+    assert.equal((await call("run", "POST", KEY, "null")).status, 400);
   });
 
   it("show the Sunday queue count to the dashboard", async () => {

@@ -17,6 +17,7 @@ jobs:
     env:
       VERCEL_APP_URL: ${{ vars.VERCEL_APP_URL || secrets.VERCEL_APP_URL || '' }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      FORCE_SUMMARY: ${{ inputs.force_summary }}
     steps:
       - name: Trigger Vercel Cloud Outreach Endpoint
         run: |
@@ -27,7 +28,7 @@ jobs:
           fi
 
           ENDPOINT="${BASE_URL}/api/outreach/cron"
-          if [ "${{ inputs.force_summary }}" = "true" ]; then
+          if [ "$FORCE_SUMMARY" = "true" ]; then
             ENDPOINT="${ENDPOINT}?summary=1"
           fi
 

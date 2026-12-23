@@ -68,7 +68,19 @@ function encodeMimeEmail(input: SendEmailInput, fromEmail: string): string {
  * 3. Brevo REST API (when BREVO_API_KEY is set)
  * 4. Generic / Brevo SMTP fallback (SMTP_HOST/SMTP_USER/SMTP_PASSWORD)
  */
-export async function sendEmailViaProvider(input: SendEmailInput): Promise<SendEmailResult> {
+// Names and addresses come from Apollo and request bodies: a line break would start a new mail header.
+const oneLine = (value: string) => value.replace(/[\r\n]+/g, " ").trim();
+
+export async function sendEmailViaProvider(raw: SendEmailInput): Promise<SendEmailResult> {
+  const input: SendEmailInput = {
+    ...raw,
+    toEmail: oneLine(raw.toEmail),
+    toName: oneLine(raw.toName || ""),
+    senderName: oneLine(raw.senderName),
+    senderEmail: oneLine(raw.senderEmail),
+    replyToEmail: raw.replyToEmail && oneLine(raw.replyToEmail),
+    subject: oneLine(raw.subject),
+  };
   const provider = process.env.EMAIL_PROVIDER?.trim().toLowerCase();
   const gmailUser = (process.env.GMAIL_USER || input.senderEmail).trim();
 

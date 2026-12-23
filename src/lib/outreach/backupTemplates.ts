@@ -506,6 +506,12 @@ export function validateDraftQuality(
     return false;
   }
 
+  // Apollo text goes into the prompt, so a planted record could ask the model to add its own link.
+  const rest = (subject + "\n" + body).replace(/ashishlalwani\.com/gi, "");
+  if (/https?:|www\.|@|\b[a-z0-9-]+\.(com|net|org|io|in|ae|co|biz|info|xyz|me|ly)\b/i.test(rest)) {
+    return false;
+  }
+
   // Must start with a polite greeting
   if (!/^(hi|hello|dear)\s+/i.test(body)) {
     return false;
