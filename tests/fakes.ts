@@ -74,6 +74,7 @@ const script = vm.createContext({
   },
   SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
   PropertiesService: {
+    getScriptProperties: () => ({ getProperty: (k: string) => (k === "CRON_SECRET" ? "test-secret" : null) }),
     getDocumentProperties: () => ({
       getProperty: (k: string) => props[k] ?? null,
       setProperty: (k: string, v: string) => (props[k] = v),
@@ -112,25 +113,35 @@ interface Mail {
   text: string;
 }
 export let mails: Mail[] = [];
-export const faults = { claim: false, mailTo: "", outdatedScript: false };
+export const faults = { claim: false, mailTo: "", outdatedScript: false, oldScript: false };
+export let apolloCalls = 0;
+export const asApp = (body: object) =>
+  gas.doPost({ postData: { contents: JSON.stringify({ secret: "test-secret", ...body }) } });
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(String(input));
   const body = init?.body ? JSON.parse(String(init.body)) : {};
 
   if (url.host === "sheet.test") {
-    if (init?.method !== "POST") {
-      const state = gas.doGet({ parameter: Object.fromEntries(url.searchParams) });
-      if (faults.outdatedScript) {
-        delete state.queuedCount;
-        delete state.nextQueued;
-      }
-      return Response.json(state);
+    // A script from before the secret check: open GET, no "state" action.
+    const oldGet = faults.oldScript && init?.method !== "POST";
+    if (faults.oldScript && body.action === "state") {
+      return Response.json({ ok: false, error: "Unknown action: state" });
     }
     if (faults.claim && body.action === "claim_email") return new Response("down", { status: 500 });
-    return Response.json(gas.doPost({ postData: { contents: JSON.stringify(body) } }));
+    const reply = oldGet
+      ? asApp({ action: "state", ...Object.fromEntries(url.searchParams) })
+      : init?.method === "POST"
+        ? gas.doPost({ postData: { contents: String(init.body) } })
+        : gas.doGet({});
+    if (faults.outdatedScript) {
+      delete reply.queuedCount;
+      delete reply.nextQueued;
+    }
+    return Response.json(reply);
   }
   if (url.pathname.endsWith("/mixed_people/api_search")) {
+    apolloCalls++;
     return Response.json({ people: body.page === 1 ? LEADS : [] });
   }
   if (url.pathname.endsWith("/people/bulk_match")) {
@@ -169,17 +180,9 @@ export async function ping(at: string) {
 }
 
 export function setDailyTarget(n: number) {
-  gas.doPost({
-    postData: {
-      contents: JSON.stringify({
-        action: "set_config",
-        config: {
-          targetQueries: ["real estate companies in Delhi"],
-          dailyTargetMin: n,
-          dailyTargetMax: n,
-        },
-      }),
-    },
+  asApp({
+    action: "set_config",
+    config: { targetQueries: ["real estate companies in Delhi"], dailyTargetMin: n, dailyTargetMax: n },
   });
 }
 
@@ -191,7 +194,8 @@ export async function reset() {
   tabs = {};
   props = {};
   mails = [];
-  Object.assign(faults, { claim: false, mailTo: "", outdatedScript: false });
+  Object.assign(faults, { claim: false, mailTo: "", outdatedScript: false, oldScript: false });
+  apolloCalls = 0;
   await coldStart();
   setDailyTarget(10);
 }

@@ -858,6 +858,11 @@ export async function runStatelessCloudSendTick(
     };
   }
 
+  // Without the sheet there is no lock and no memory: spend no Apollo credits.
+  if (getGoogleSheetMode() !== "none" && !sheetState.connected) {
+    return { executed: false, reason: "sheet_unavailable", sent: 0, failed: 0, sentToday, todaysTarget };
+  }
+
   // One queued mail plus one fresh mail per tick fits both sets into the 5-hour window.
   let queuedSent = 0;
   if (inWindow && sheetState.nextQueued) {

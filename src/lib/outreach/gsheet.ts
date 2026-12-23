@@ -52,6 +52,43 @@ const CACHE_TTL_MS = 45_000;
 
 let cachedServiceToken: { accessToken: string; expiresAt: number } | null = null;
 
+/**
+ * POSTs to the sheet web app. CRON_SECRET goes in the body, never the URL: the script refuses
+ * callers without it. Throws on an HTTP error or an `ok: false` reply.
+ */
+async function postToSheet<T extends object>(body: object, timeoutMs = 20_000): Promise<T> {
+  const res = await fetch(process.env.GSHEET_WEBHOOK_URL!.trim(), {
+    method: "POST",
+    redirect: "follow",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ ...body, secret: process.env.CRON_SECRET?.trim() }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
+  const payload = (await res.json()) as T & { ok?: boolean; error?: string };
+  if (payload.ok === false) throw new Error(payload.error || "Apps Script returned ok=false");
+  return payload;
+}
+
+/** State read. A script pasted before the secret check only answers GET. */
+async function readSheetState<T extends object>(dateKey: string): Promise<T> {
+  if (process.env.CRON_SECRET?.trim()) {
+    try {
+      return await postToSheet<T>({ action: "state", dateKey }, 12_000);
+    } catch (err) {
+      if (!String(err).includes("Unknown action")) throw err;
+    }
+  }
+  const url = new URL(process.env.GSHEET_WEBHOOK_URL!.trim());
+  url.searchParams.set("action", "state");
+  url.searchParams.set("dateKey", dateKey);
+  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(12_000) });
+  if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
+  const payload = (await res.json()) as T & { ok?: boolean; error?: string };
+  if (payload.ok === false) throw new Error(payload.error || "Apps Script returned ok=false");
+  return payload;
+}
+
 export function invalidateSheetCache(): void {
   cachedSheetState = null;
 }
@@ -336,28 +373,7 @@ export async function fetchSheetState(options?: {
 
   try {
     if (mode === "webhook") {
-      const webhookUrl = process.env.GSHEET_WEBHOOK_URL!.trim();
-      const separator = webhookUrl.includes("?") ? "&" : "?";
-      const url = `${webhookUrl}${separator}action=state&dateKey=${encodeURIComponent(todayKey)}`;
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12_000);
-      let res: Response;
-      try {
-        res = await fetch(url, {
-          method: "GET",
-          redirect: "follow",
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-
-      if (!res.ok) {
-        throw new Error(`Webhook HTTP ${res.status}`);
-      }
-
-      const payload = (await res.json()) as {
+      const payload = await readSheetState<{
         ok?: boolean;
         sheetUrl?: string;
         knownEmails?: string[];
@@ -373,11 +389,7 @@ export async function fetchSheetState(options?: {
         cycleStartedAt?: string;
         config?: Partial<OutreachTargetsConfig> | null;
         error?: string;
-      };
-
-      if (payload.ok === false) {
-        throw new Error(payload.error || "Apps Script returned ok=false");
-      }
+      }>(todayKey);
 
       const effectiveCycleStart =
         payload.cycleStartedAt && Number.isFinite(Date.parse(payload.cycleStartedAt))
@@ -539,28 +551,7 @@ export async function syncRowsToGoogleSheet(
 
   try {
     if (mode === "webhook") {
-      const webhookUrl = process.env.GSHEET_WEBHOOK_URL!.trim();
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
-      let res: Response;
-      try {
-        res = await fetch(webhookUrl, {
-          method: "POST",
-          redirect: "follow",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action: "upsert_rows",
-            rows,
-          }),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-
-      if (!res.ok) {
-        throw new Error(`Webhook HTTP ${res.status}`);
-      }
+      await postToSheet({ action: "upsert_rows", rows }, 15_000);
       return { synced: true, count: rows.length };
     }
 
@@ -647,16 +638,7 @@ export async function claimEmailInSheet(
   }
 
   try {
-    const res = await fetch(process.env.GSHEET_WEBHOOK_URL!.trim(), {
-      method: "POST",
-      redirect: "follow",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "claim_email", row }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
-    const payload = (await res.json()) as { ok?: boolean; claimed?: boolean; reason?: string; error?: string };
-    if (payload.ok === false) throw new Error(payload.error || "claim_email returned ok=false");
+    const payload = await postToSheet<{ claimed?: boolean; reason?: string }>({ action: "claim_email", row });
     invalidateSheetCache();
     return { claimed: payload.claimed !== false, reason: payload.reason };
   } catch (err) {
@@ -669,22 +651,16 @@ export async function claimEmailInSheet(
 export async function pushConfigToSheet(config: OutreachTargetsConfig): Promise<void> {
   if (getGoogleSheetMode() !== "webhook") return;
   try {
-    await fetch(process.env.GSHEET_WEBHOOK_URL!.trim(), {
-      method: "POST",
-      redirect: "follow",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "set_config",
-        config: {
-          targetQueries: config.targetQueries,
-          nextQueryIndex: config.nextQueryIndex,
-          dailyTargetMin: config.dailyTargetMin,
-          dailyTargetMax: config.dailyTargetMax,
-          rotationMode: config.rotationMode,
-        },
-      }),
-      signal: AbortSignal.timeout(15_000),
-    });
+    await postToSheet({
+      action: "set_config",
+      config: {
+        targetQueries: config.targetQueries,
+        nextQueryIndex: config.nextQueryIndex,
+        dailyTargetMin: config.dailyTargetMin,
+        dailyTargetMax: config.dailyTargetMax,
+        rotationMode: config.rotationMode,
+      },
+    }, 15_000);
     invalidateSheetCache();
   } catch {
     // best effort: local copy still applies for this instance
@@ -695,16 +671,7 @@ async function postSummaryAction(
   action: "claim_summary" | "release_summary",
   metric: SheetDailyMetricRow
 ): Promise<{ claimed: boolean }> {
-  const res = await fetch(process.env.GSHEET_WEBHOOK_URL!.trim(), {
-    method: "POST",
-    redirect: "follow",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, metric }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
-  const payload = (await res.json()) as { ok?: boolean; claimed?: boolean; error?: string };
-  if (payload.ok === false) throw new Error(payload.error || `${action} returned ok=false`);
+  const payload = await postToSheet<{ claimed?: boolean }>({ action, metric });
   invalidateSheetCache();
   return { claimed: payload.claimed !== false };
 }
@@ -739,17 +706,7 @@ export async function syncDailyMetricsToGoogleSheet(
 
   try {
     if (mode === "webhook") {
-      const webhookUrl = process.env.GSHEET_WEBHOOK_URL!.trim();
-      const res = await fetch(webhookUrl, {
-        method: "POST",
-        redirect: "follow",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          action: "log_daily_metrics",
-          metric,
-        }),
-      });
-      if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
+      await postToSheet({ action: "log_daily_metrics", metric });
       return { synced: true };
     }
 
@@ -810,30 +767,11 @@ export async function rotateGoogleSheetThirtyDays(
 
   try {
     if (sheetMode === "webhook") {
-      const webhookUrl = process.env.GSHEET_WEBHOOK_URL!.trim();
-      const res = await fetch(webhookUrl, {
-        method: "POST",
-        redirect: "follow",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          action: "rotate_30_days",
-          mode,
-          newCycleStartedAt,
-        }),
+      const payload = await postToSheet<{ archivedCount?: number }>({
+        action: "rotate_30_days",
+        mode,
+        newCycleStartedAt,
       });
-
-      if (!res.ok) {
-        throw new Error(`Webhook HTTP ${res.status}`);
-      }
-
-      const payload = (await res.json()) as {
-        ok?: boolean;
-        archivedCount?: number;
-        error?: string;
-      };
-      if (payload.ok === false) {
-        throw new Error(payload.error || "Apps Script rotation returned ok=false");
-      }
 
       return {
         rotated: true,

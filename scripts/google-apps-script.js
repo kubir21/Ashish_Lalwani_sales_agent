@@ -23,7 +23,8 @@
  *   - Suppression_Manual  (opt-outs: add one email per row under "Email"; they are never contacted)
  *
  * Script Properties (Project Settings -> Script Properties):
- *   CRON_SECRET = same value as CRON_SECRET in Vercel (sent as Bearer token with each 5-min ping)
+ *   CRON_SECRET = same value as CRON_SECRET in Vercel. REQUIRED: it is sent with each 5-min ping,
+ *   and this web app refuses every request that does not carry it.
  */
 
 var ACTIVE_TAB = "Active_Outreach";
@@ -187,12 +188,22 @@ function rowToCells_(item, status) {
   ];
 }
 
-function doGet(e) {
+// The web app URL is not a password: every caller must also know CRON_SECRET.
+function allowed_(secret) {
+  var expected = String(PropertiesService.getScriptProperties().getProperty("CRON_SECRET") || "").trim();
+  return !!expected && String(secret || "") === expected;
+}
+
+function doGet() {
+  return jsonResponse_({ ok: false, error: "Unauthorized" });
+}
+
+function readState_(params) {
   var lock = LockService.getDocumentLock();
   lock.waitLock(15000);
   try {
     var wb = initWorkbook_();
-    var dateKey = (e && e.parameter && e.parameter.dateKey) ? String(e.parameter.dateKey) : "";
+    var dateKey = String(params.dateKey || "");
 
     var knownEmailsMap = {};
     var knownPersonIdsMap = {};
@@ -298,11 +309,21 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  var body;
+  try {
+    body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : "{}");
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: "Invalid JSON" });
+  }
+  if (!allowed_(body.secret)) {
+    return jsonResponse_({ ok: false, error: "Unauthorized" });
+  }
+  if (body.action === "state") return readState_(body);
+
   var lock = LockService.getDocumentLock();
   lock.waitLock(20000);
   try {
     var wb = initWorkbook_();
-    var body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : "{}");
     var action = body.action || "";
 
     if (action === "claim_email") {

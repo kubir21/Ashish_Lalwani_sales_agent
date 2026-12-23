@@ -1,5 +1,5 @@
 /** Every API route, the sheet script, and the bugs found by reading them. */
-import { MONDAY_1PM, SUNDAY_1PM, coldStart, gas, mails, ping, reset, rows, statuses, tabs } from "./fakes";
+import { MONDAY_1PM, SUNDAY_1PM, apolloCalls, asApp, coldStart, faults, gas, mails, ping, reset, rows, statuses, tabs } from "./fakes";
 import assert from "node:assert/strict";
 import { beforeEach, describe, it, mock } from "node:test";
 import { NextRequest } from "next/server";
@@ -22,8 +22,8 @@ async function call(route: string, method: string, headers: Record<string, strin
   const req = new NextRequest(`https://app.test/api/outreach/${route}`, { method, headers, body });
   return mod[method](req) as Promise<Response>;
 }
-const post = (body: object) => gas.doPost({ postData: { contents: JSON.stringify(body) } });
-const state = (dateKey: string) => gas.doGet({ parameter: { dateKey } });
+const post = asApp;
+const state = (dateKey: string) => asApp({ action: "state", dateKey });
 const row = (email: string, extra: object = {}) => ({ email, sentDateIst: "2026-12-28 13:00", ...extra });
 
 describe("routes", () => {
@@ -100,6 +100,39 @@ describe("routes", () => {
 });
 
 describe("sheet script", () => {
+  it("refuses every request without the secret", () => {
+    post({ action: "upsert_rows", rows: [row("a@example.com")] });
+    const asStranger = (body: object) => gas.doPost({ postData: { contents: JSON.stringify(body) } });
+    for (const secret of [undefined, "", "wrong"]) {
+      for (const action of ["state", "upsert_rows", "rotate_30_days", "set_config", "claim_email"]) {
+        const reply = asStranger({ action, secret, row: row("b@example.com"), rows: [row("b@example.com")] });
+        assert.deepEqual(reply, { ok: false, error: "Unauthorized" }, action);
+      }
+    }
+    assert.deepEqual(gas.doGet({}), { ok: false, error: "Unauthorized" });
+    assert.deepEqual(rows().map((r) => r[7]), ["a@example.com"]);
+  });
+
+  it("keeps sending until the new script is pasted", async () => {
+    faults.oldScript = true;
+    await ping(MONDAY_1PM);
+    assert.equal(mails.length, 1);
+  });
+
+  it("spends no Apollo credits when the sheet refuses the app", async () => {
+    process.env.CRON_SECRET = "changed";
+    try {
+      mock.timers.reset();
+      const { runStatelessCloudSendTick } = await import("../src/lib/outreach/pipeline");
+      const result = await runStatelessCloudSendTick(new Date(MONDAY_1PM));
+      assert.equal(result.reason, "sheet_unavailable");
+      assert.equal(apolloCalls, 0);
+      assert.equal(mails.length, 0);
+    } finally {
+      process.env.CRON_SECRET = "test-secret";
+    }
+  });
+
   it("refuses a second claim and an opted-out address", () => {
     assert.equal(post({ action: "claim_email", row: row("a@example.com") }).claimed, true);
     assert.equal(post({ action: "claim_email", row: row("a@example.com") }).claimed, false);
