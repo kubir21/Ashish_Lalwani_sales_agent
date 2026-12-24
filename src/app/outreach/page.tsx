@@ -524,7 +524,7 @@ export default function OutreachConsolePage() {
         <div className="outreach-header">
           <p className="eyebrow">Outbound Advisory Agent · 30-Day Google Sheet Ledger</p>
           <h1 className="outreach-title">
-            Extract, draft &amp; send <em>{dailyTargetMin}–{dailyTargetMax}/day.</em>
+            Extract, draft &amp; <em>send.</em>
           </h1>
           <p className="lead outreach-lead">
             Every lead is tracked in your <b>Google Sheet</b> (automatically cleared every <b>30 days</b> with zero duplicate sends), paced across <b>12:00 PM – 5:00 PM IST</b> at <b>{dailyTargetMin}–{dailyTargetMax} emails/day</b>, with a <b>9:00 PM IST Daily Report</b>.
@@ -571,7 +571,7 @@ export default function OutreachConsolePage() {
               </div>
               <div className="outreach-target-meta">
                 <span>Queued for 12–5 PM IST: <b>{queuedCount}</b></span>
-                <span>Pacing: <b>~1 email / 4.5 mins</b></span>
+                <span>Pacing: <b>~1 email / {(300 / Math.max(1, todaysTarget)).toFixed(1)} mins</b></span>
                 <span>All-Time Tracked: <b>{totalSentAllTime}</b></span>
               </div>
             </div>
