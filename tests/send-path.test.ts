@@ -1,5 +1,5 @@
 /** Send path through the real cron route and the real sheet script. */
-import { LEADS, MONDAY_1PM, SUNDAY_1PM, coldStart, faults, mails, ping, reset, rows, setDailyTarget, statuses, tabs } from "./fakes";
+import { LEADS, MONDAY_1PM, SUNDAY_1PM, asApp, coldStart, faults, mails, ping, reset, rows, setDailyTarget, setLeadPool, statuses, tabs } from "./fakes";
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
@@ -68,6 +68,7 @@ describe("weekday tick", () => {
   });
 
   it("sends only inside 12:00 to 17:00 IST", async () => {
+    setDailyTarget(2);
     await ping("2026-12-28T11:59:00+05:30");
     await ping("2026-12-28T17:00:00+05:30");
     assert.equal(mails.length, 0);
@@ -121,5 +122,63 @@ describe("Sunday queue", () => {
     assert.equal(mails.length, 4);
     assert.equal(new Set(mails.map((m) => m.to)).size, 4);
     assert.ok(!statuses().includes("QUEUED"));
+  });
+});
+
+describe("full day at 80", () => {
+  /** Pings every 5 minutes from 12:03 to 16:58, each on a fresh instance. */
+  async function day(date: string, skip: (i: number) => boolean = () => false) {
+    for (let i = 0; i < 60; i++) {
+      if (skip(i)) continue;
+      const hh = 12 + Math.floor(i / 12);
+      const mm = String((i % 12) * 5 + 3).padStart(2, "0");
+      await coldStart();
+      await ping(`${date}T${hh}:${mm}:00+05:30`);
+    }
+  }
+  const unique = () => new Set(mails.map((m) => m.to)).size;
+
+  beforeEach(() => {
+    setLeadPool(300);
+    setDailyTarget(80);
+  });
+
+  it("queues 80 on Sunday, then sends 160 on Monday with no repeats", async () => {
+    await day("2026-12-27");
+    assert.equal(statuses().filter((s) => s === "QUEUED").length, 80);
+    assert.equal(mails.length, 0);
+    await day("2026-12-28");
+    assert.equal(mails.length, 160);
+    assert.equal(unique(), 160);
+    assert.ok(!statuses().includes("QUEUED"));
+  });
+
+  it("spreads a normal day over the whole window", async () => {
+    await day("2026-12-29", (i) => i >= 30);
+    assert.ok(mails.length >= 40 && mails.length <= 42, `${mails.length} by half time`);
+    await day("2026-12-29", (i) => i < 30);
+    assert.equal(mails.length, 80);
+    assert.equal(unique(), 80);
+  });
+
+  it("catches up after an hour of missed pings", async () => {
+    await day("2026-12-29", (i) => i >= 12 && i < 24);
+    assert.equal(mails.length, 80);
+  });
+
+  it("keeps a big dashboard queue inside the daily target", async () => {
+    const draft = JSON.stringify({ t: "x", h: "x" });
+    const waiting = Array.from({ length: 100 }, (_, i) => ({
+      email: `dash${i}@example.com`, status: "QUEUED", draft, sender: "Alina <a@example.com>",
+    }));
+    asApp({ action: "upsert_rows", rows: waiting });
+    await day("2026-12-29");
+    assert.equal(mails.length, 80);
+  });
+
+  it("does not try another lead in the same ping after a failed send", async () => {
+    faults.mailTo = "asha.rao@big0.example";
+    await ping("2026-12-29T16:00:00+05:30");
+    assert.deepEqual(statuses(), ["FAILED"]);
   });
 });

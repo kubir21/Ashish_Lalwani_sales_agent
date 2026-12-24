@@ -124,14 +124,14 @@ export function getDailyTargetBounds(
       ? minOverride
       : Number.isFinite(envMin) && envMin > 0
       ? envMin
-      : 50;
+      : 75;
 
   const rawMax =
     typeof maxOverride === "number" && Number.isFinite(maxOverride)
       ? maxOverride
       : Number.isFinite(envMax) && envMax > 0
       ? envMax
-      : 60;
+      : 85;
 
   const min = Math.max(1, Math.min(250, Math.round(rawMin)));
   const max = Math.max(min, Math.min(250, Math.round(rawMax)));
@@ -139,7 +139,7 @@ export function getDailyTargetBounds(
 }
 
 /**
- * Deterministically picks today's send target within [min, max] (default 50..60)
+ * Deterministically picks today's send target within [min, max] (default 75..85)
  * from the IST dateKey (YYYY-MM-DD) so all processes agree on today's cap.
  */
 export function getTodaysSendTarget(
@@ -158,6 +158,16 @@ export function getTodaysSendTarget(
   }
   const span = max - min + 1;
   return min + ((hash >>> 0) % span);
+}
+
+/**
+ * How many of `total` sends should be done by the end of the current 5-minute ping, spreading them
+ * evenly over 12:00-5:00 PM IST. The last ping of the window is due the full total.
+ */
+export function getSendsDueByNow(total: number, now: Date = new Date()): number {
+  const { hour, minute } = getISTParts(now);
+  const share = ((hour - 12) * 60 + minute + 5) / 300;
+  return Math.ceil(total * Math.min(1, Math.max(0, share)));
 }
 
 export interface ThirtyDayCycleInfo {
@@ -228,12 +238,12 @@ export function isWithinSlidingWindowDays(
 }
 
 /**
- * Randomized human-like spacing (default 3.5 to 5.5 minutes) so 50–60 emails
+ * Randomized human-like spacing (default 2.5 to 4 minutes) so 75–85 emails
  * spread naturally across the 300-minute 12:00 PM – 5:00 PM IST window.
  */
 export function getHumanSendDelayMs(
-  minMs = 210_000,
-  maxMs = 330_000
+  minMs = 150_000,
+  maxMs = 240_000
 ): number {
   const low = Math.max(1_000, Math.min(minMs, maxMs));
   const high = Math.max(low, maxMs);

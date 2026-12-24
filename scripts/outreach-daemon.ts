@@ -52,8 +52,8 @@ async function main() {
   console.log("==============================================================");
   console.log(" ASHISH LALWANI OUTREACH AGENT — 24/7 IST SCHEDULER DAEMON");
   console.log("  - Outbound Send Window : 12:00 PM – 5:00 PM IST (Mon–Sat)");
-  console.log(`  - Daily Send Target    : 50–60/day (Today: ${initialTarget})`);
-  console.log("  - Pacing Jitter        : 1 email every 3.5–5.5 mins");
+  console.log(`  - Daily Send Target    : 75–85/day (Today: ${initialTarget})`);
+  console.log("  - Pacing Jitter        : 1 email every 2.5–4 mins");
   console.log("  - Google Sheet Cycle   : Auto-rotates every 30 days");
   console.log("  - Daily Summary Report : 9:00 PM IST");
   console.log("==============================================================");
@@ -87,7 +87,7 @@ async function main() {
         }
       }
 
-      // 3. Paced sending: 1 email per cycle inside 12:00 PM – 5:00 PM IST with 3.5–5.5 min human jitter
+      // 3. Paced sending: 1 email per cycle inside 12:00 PM – 5:00 PM IST with 2.5–4 min human jitter
       if (inWindow) {
         const res = await processQueuedEmails(1, false, now);
         if (res.transientBlocked) {

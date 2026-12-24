@@ -3,7 +3,7 @@
 Standalone Next.js application for the 24/7 Cloud Outbound Advisory Agent for Ashish Lalwani (Vibgyor Real Estate).
 
 - **Sender**: Alina (`alina@vibgyorrealestate.com`)
-- **Send Window**: 50–60 emails/day paced between 12:00 PM – 5:00 PM IST (Mon–Sat)
+- **Send Window**: 75–85 emails/day paced between 12:00 PM – 5:00 PM IST (Mon–Sat)
 - **Daily Report**: 9:00 PM IST Daily Summary Report
 - **Ledger**: 30-day auto-rotating Google Sheet (`GSHEET_WEBHOOK_URL` / `GSHEET_PUBLIC_URL`)
 

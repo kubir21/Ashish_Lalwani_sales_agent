@@ -14,6 +14,7 @@ import { sendEmailViaProvider } from "./mailer";
 import { parseTargetQueryWithGemini } from "./queryParser";
 import {
   getISTParts,
+  getSendsDueByNow,
   getThirtyDayCycleInfo,
   getTodaysSendTarget,
   isSundayQueueSlotIST,
@@ -107,7 +108,7 @@ export async function checkAndRotateThirtyDayCycle(options?: {
  * Executes the outreach pipeline:
  * Query -> Gemini Filter Parsing -> Google Sheet Pre-Dedupe -> Paid Apollo Search & Bulk Unlock
  * -> Gemini / Backup Intro Drafting (From: Alina) ->
- * Sends immediately if inside 12:00 PM - 5:00 PM IST and under today's 50-60 target
+ * Sends immediately if inside 12:00 PM - 5:00 PM IST and under today's target
  * (or forceSendNow / testEmailOverride), otherwise queues in data/send_queue.json + Google Sheets.
  */
 export async function runOneStepOutreach(
@@ -422,7 +423,7 @@ export async function runOneStepOutreach(
       results.push(res);
       emit({ type: "lead_result", result: res });
 
-      await sleep(1200);
+      if (contact !== contacts[contacts.length - 1]) await sleep(1200);
     } catch (err) {
       failedCount++;
       const errMsg =
@@ -523,7 +524,7 @@ function isTransientNetworkMailError(err: unknown): boolean {
 
 /**
  * Drains queued outreach emails during the 12:00 PM – 5:00 PM IST send window,
- * stopping cleanly once today's 50–60 daily target is reached so overflow carries to tomorrow.
+ * stopping cleanly once today's target is reached so overflow carries to tomorrow.
  */
 export async function processQueuedEmails(
   maxBatch = 10,
@@ -697,7 +698,7 @@ export interface AutoTopUpResult {
 }
 
 /**
- * Ensures the queue + today's sent count covers today's 50–60 target by pulling
+ * Ensures the queue + today's sent count covers today's target by pulling
  * fresh leads from the next saved Auto-Pilot Target Segment when needed.
  */
 export async function ensureDailyTargetQueued(options?: {
@@ -764,7 +765,7 @@ export async function ensureDailyTargetQueued(options?: {
 
   const summary = await runOneStepOutreach({
     query: queryToRun,
-    limit: Math.min(60, deficit),
+    limit: deficit,
     queueOnly: true,
     dryRun: options?.dryRun,
   });
@@ -787,6 +788,8 @@ export interface StatelessCloudTickResult {
   failed: number;
   sentToday: number;
   todaysTarget: number;
+  /** More is due by now than has gone out, so another round should follow. */
+  behind: boolean;
 }
 
 /** Sends one Sunday-queued mail from the sheet. Returns 1 if it went out. */
@@ -824,12 +827,13 @@ async function sendNextSheetQueued(row: SheetLeadRow, now: Date): Promise<number
 }
 
 /**
- * Stateless cloud pacer for Vercel Serverless Cron (called every 5 mins during 12:00–5:00 PM IST).
- * Uses Google Sheets as the persistent ledger: sends 1 fresh Apollo lead per 5-minute tick
- * until today's 50–60 target is reached, requiring zero persistent local disk between ticks.
+ * One round of the stateless cloud pacer. Google Sheets is the ledger, so nothing local has to
+ * survive between rounds. Round 0 always sends one waiting mail plus one fresh lead (on Sundays it
+ * queues one lead). Later rounds only do the part that is behind the day's pace.
  */
 export async function runStatelessCloudSendTick(
-  now: Date = new Date()
+  now: Date = new Date(),
+  round = 0
 ): Promise<StatelessCloudTickResult> {
   const inWindow = isWithinSendWindowIST(now);
   const todayKey = getISTParts(now).dateKey;
@@ -844,68 +848,66 @@ export async function runStatelessCloudSendTick(
   const history = loadOutreachHistory();
   const dailyStats = getOrCreateDailyStats(history, todayKey);
   let sentToday = Math.max(dailyStats.leadsEmailed, sheetState.sentTodayCount);
-  const freshSentToday = Math.max(dailyStats.leadsEmailed, freshSentCount(sheetState));
+  let freshSentToday = Math.max(dailyStats.leadsEmailed, freshSentCount(sheetState));
   const sundaySlot = isSundayQueueSlotIST(now);
+  const freshDue = getSendsDueByNow(todaysTarget, now);
 
-  if (!inWindow && !sundaySlot) {
-    return {
-      executed: false,
-      reason: "outside_12_to_5_ist_window",
-      sent: 0,
-      failed: 0,
-      sentToday,
-      todaysTarget,
-    };
-  }
+  let queuedSent = 0;
+  let queueBehind = false;
+  const stop = (reason: string, behind = false): StatelessCloudTickResult => ({
+    executed: false,
+    reason,
+    sent: queuedSent,
+    failed: 0,
+    sentToday,
+    todaysTarget,
+    behind,
+  });
+
+  if (!inWindow && !sundaySlot) return stop("outside_12_to_5_ist_window");
 
   // Without the sheet there is no lock and no memory: spend no Apollo credits.
-  if (getGoogleSheetMode() !== "none" && !sheetState.connected) {
-    return { executed: false, reason: "sheet_unavailable", sent: 0, failed: 0, sentToday, todaysTarget };
-  }
+  if (getGoogleSheetMode() !== "none" && !sheetState.connected) return stop("sheet_unavailable");
 
-  // One queued mail plus one fresh mail per tick fits both sets into the 5-hour window.
-  let queuedSent = 0;
-  if (inWindow && sheetState.nextQueued) {
-    queuedSent = await sendNextSheetQueued(sheetState.nextQueued, now);
-    sentToday += queuedSent;
-  }
+  const next = sheetState.nextQueued;
+  if (inWindow && next) {
+    // Sunday mails go out on top of the target; anything else in the queue counts toward it.
+    const onTop = next.archetypeSource.includes("[sunday-queue]");
+    const fromQueue = sheetState.sentFromQueueTodayCount ?? 0;
+    const waiting = sheetState.queuedCount ?? 1;
+    const done = onTop ? fromQueue : freshSentToday;
+    const due = onTop
+      ? getSendsDueByNow(Math.min(config.dailyTargetMax, fromQueue + waiting), now)
+      : freshDue;
 
-  if (sundaySlot) {
-    const queued = sheetState.queuedCount;
-    // An outdated Apps Script cannot store drafts or report the queue size: queue nothing.
-    const reason =
-      queued === undefined
-        ? "apps_script_outdated"
-        : queued >= todaysTarget
-        ? "sunday_queue_full"
-        : null;
-    if (reason) {
-      return { executed: false, reason, sent: 0, failed: 0, sentToday, todaysTarget };
+    if ((onTop || freshSentToday < todaysTarget) && (round === 0 || done < due)) {
+      queuedSent = await sendNextSheetQueued(next, now);
+      // A failed or lost claim waits for the next ping instead of being hammered now.
+      if (queuedSent === 0) round = MAX_ROUNDS_PER_PING;
+      sentToday += queuedSent;
+      if (!onTop) freshSentToday += queuedSent;
+      queueBehind = queuedSent > 0 && waiting > 1 && done + queuedSent < due;
     }
-  } else if (freshSentToday >= todaysTarget) {
-    return {
-      executed: false,
-      reason: "daily_target_reached",
-      sent: queuedSent,
-      failed: 0,
-      sentToday,
-      todaysTarget,
-    };
   }
+
+  const queued = sheetState.queuedCount;
+  if (sundaySlot) {
+    // An outdated Apps Script cannot store drafts or report the queue size: queue nothing.
+    if (queued === undefined) return stop("apps_script_outdated");
+    if (queued >= todaysTarget) return stop("sunday_queue_full");
+  } else if (freshSentToday >= todaysTarget) {
+    return stop("daily_target_reached", queueBehind);
+  }
+
+  const freshDone = sundaySlot ? queued ?? 0 : freshSentToday;
+  if (round > 0 && freshDone >= freshDue) return stop("on_pace", queueBehind);
 
   if (!config.targetQueries || config.targetQueries.length === 0) {
-    return {
-      executed: false,
-      reason: "no_target_queries",
-      sent: queuedSent,
-      failed: 0,
-      sentToday,
-      todaysTarget,
-    };
+    return stop("no_target_queries", queueBehind);
   }
 
   // Rotate by time, not by send count, so one exhausted query cannot stall the whole day.
-  const tick = Math.floor(now.getTime() / 300_000);
+  const tick = Math.floor(now.getTime() / 300_000) + round;
   const queryUsed = config.targetQueries[tick % config.targetQueries.length];
   const summary = await runOneStepOutreach({
     query: queryUsed,
@@ -913,6 +915,7 @@ export async function runStatelessCloudSendTick(
     forceSendNow: false,
     sundayQueue: sundaySlot,
   });
+  const added = (sundaySlot ? summary.queuedCount : summary.sentCount) ?? 0;
 
   return {
     executed: true,
@@ -921,5 +924,33 @@ export async function runStatelessCloudSendTick(
     failed: summary.failedCount,
     sentToday: sentToday + summary.sentCount,
     todaysTarget,
+    // Each failed send has already cost an Apollo credit, so do not try another one right away.
+    behind: summary.failedCount === 0 && (queueBehind || freshDone + added < freshDue),
   };
+}
+
+const MAX_ROUNDS_PER_PING = 3;
+// Start no new round after this long: the function is killed at 300 s, and the next ping is due.
+const ROUND_BUDGET_MS = 150_000;
+
+/**
+ * Called on every 5-minute ping. The 5-hour window has 60 pings, so one mail per ping cannot reach
+ * a target above 60: extra rounds run while the day is behind pace, which also covers missed pings.
+ */
+export async function runPacedCloudSend(now: Date = new Date()): Promise<StatelessCloudTickResult> {
+  const startedMs = performance.now();
+  const total = await runStatelessCloudSendTick(now);
+  let last = total;
+  for (
+    let round = 1;
+    last.behind && round < MAX_ROUNDS_PER_PING && performance.now() - startedMs < ROUND_BUDGET_MS;
+    round++
+  ) {
+    last = await runStatelessCloudSendTick(new Date(), round);
+    total.sent += last.sent;
+    total.failed += last.failed;
+    total.sentToday = last.sentToday;
+    total.behind = last.behind;
+  }
+  return total;
 }

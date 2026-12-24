@@ -109,7 +109,7 @@ export default function OutreachConsolePage() {
     industries.length && places.length && levelCodes.length
       ? withLevels(`${industries.join(", ")} companies in ${places.join(", ")}`, levelCodes)
       : "";
-  const [limit, setLimit] = useState(55);
+  const [limit, setLimit] = useState(80);
   const [senderName, setSenderName] = useState("Alina");
   const [testEmailOverride, setTestEmailOverride] = useState("");
   const [dryRun, setDryRun] = useState(false);
@@ -140,13 +140,13 @@ export default function OutreachConsolePage() {
   const [queuedCount, setQueuedCount] = useState(0);
   const [inSendWindow, setInSendWindow] = useState(false);
   const [istTime, setIstTime] = useState("");
-  const [todaysTarget, setTodaysTarget] = useState(55);
+  const [todaysTarget, setTodaysTarget] = useState(80);
   const [todayStats, setTodayStats] = useState<TodayStats | null>(null);
   const [gsheet, setGsheet] = useState<GSheetInfo | null>(null);
 
   const [targetQueriesText, setTargetQueriesText] = useState("real estate companies in Delhi");
-  const [dailyTargetMin, setDailyTargetMin] = useState(50);
-  const [dailyTargetMax, setDailyTargetMax] = useState(60);
+  const [dailyTargetMin, setDailyTargetMin] = useState(75);
+  const [dailyTargetMax, setDailyTargetMax] = useState(85);
   const [rotationMode, setRotationMode] = useState<SheetRotationMode>("archive_and_clear");
 
   async function loadHistory() {
@@ -371,7 +371,7 @@ export default function OutreachConsolePage() {
     if (toppingUp) return;
     setToppingUp(true);
     setError("");
-    setStatusMessage("Auto-topping up today's 50–60 lead queue from saved target segments...");
+    setStatusMessage("Auto-topping up today's lead queue from saved target segments...");
     try {
       const res = await apiFetch("/api/outreach/targets", {
         method: "POST",
@@ -524,7 +524,7 @@ export default function OutreachConsolePage() {
         <div className="outreach-header">
           <p className="eyebrow">Outbound Advisory Agent · 30-Day Google Sheet Ledger</p>
           <h1 className="outreach-title">
-            Extract, draft &amp; send <em>50–60/day.</em>
+            Extract, draft &amp; send <em>{dailyTargetMin}–{dailyTargetMax}/day.</em>
           </h1>
           <p className="lead outreach-lead">
             Every lead is tracked in your <b>Google Sheet</b> (automatically cleared every <b>30 days</b> with zero duplicate sends), paced across <b>12:00 PM – 5:00 PM IST</b> at <b>{dailyTargetMin}–{dailyTargetMax} emails/day</b>, with a <b>9:00 PM IST Daily Report</b>.
@@ -551,7 +551,7 @@ export default function OutreachConsolePage() {
           </form>
         )}
 
-        {/* Daily 50-60 Target & Google Sheet 30-Day Ledger Card */}
+        {/* Daily Target & Google Sheet 30-Day Ledger Card */}
         <section className="outreach-ledger-card">
           <div className="outreach-ledger-card__top">
             <div className="outreach-target-block">
@@ -664,7 +664,7 @@ export default function OutreachConsolePage() {
             <form className="outreach-subpanel" onSubmit={handleSaveTargets}>
               <div className="outreach-autopilot-grid">
                 <label className="outreach-field outreach-field--wide">
-                  <span>Saved Auto-Pilot Target Segments (1 per line — auto-tops up daily 50–60 queue)</span>
+                  <span>Saved Auto-Pilot Target Segments (1 per line — auto-tops up daily queue)</span>
                   <textarea
                     rows={3}
                     value={targetQueriesText}
@@ -720,7 +720,7 @@ export default function OutreachConsolePage() {
                   onClick={handleTopUpNow}
                   disabled={toppingUp}
                 >
-                  <span>{toppingUp ? "Topping Up…" : "Top Up Today's 50–60 Queue Now"}</span>
+                  <span>{toppingUp ? "Topping Up…" : "Top Up Today's Queue Now"}</span>
                 </button>
               </div>
             </form>
@@ -770,8 +770,8 @@ export default function OutreachConsolePage() {
                 <option value={3}>3 contacts (Quick test)</option>
                 <option value={10}>10 contacts</option>
                 <option value={25}>25 contacts</option>
-                <option value={55}>55 contacts (Full 1-Day Target)</option>
-                <option value={110}>110 contacts (2-Day Queue)</option>
+                <option value={80}>80 contacts (Full 1-Day Target)</option>
+                <option value={150}>150 contacts (2-Day Queue)</option>
               </select>
             </label>
 

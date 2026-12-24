@@ -18,7 +18,7 @@ const manrope = Manrope({
 export const metadata: Metadata = {
   title: "Ashish Lalwani · Outreach Agent",
   description:
-    "24/7 Cloud Outbound Advisory Agent for Ashish Lalwani (Vibgyor Real Estate) — paced 50–60 emails/day with 30-day Google Sheet ledger and 9:00 PM IST Daily Report.",
+    "24/7 Cloud Outbound Advisory Agent for Ashish Lalwani (Vibgyor Real Estate) — paced 75–85 emails/day with 30-day Google Sheet ledger and 9:00 PM IST Daily Report.",
   robots: {
     index: false,
     follow: false,

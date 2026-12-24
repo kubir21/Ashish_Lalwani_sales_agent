@@ -4,7 +4,7 @@ import { sendDailySummaryReport } from "@/lib/outreach/dailySummary";
 import {
   checkAndRotateThirtyDayCycle,
   processQueuedEmails,
-  runStatelessCloudSendTick,
+  runPacedCloudSend,
 } from "@/lib/outreach/pipeline";
 import {
   getISTParts,
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   // 1. Check 30-day Google Sheet clear / rotation
   const rotationResult = await checkAndRotateThirtyDayCycle({ now });
 
-  // 2. Drain 1 locally queued item if present; otherwise run 1 stateless cloud tick (1 lead / 5 mins)
+  // 2. Drain 1 locally queued item if present; otherwise send what is due by now
   const queueResult = await processQueuedEmails(1, false, now);
   let cloudTickResult = null;
   // On Sundays the tick only queues leads for Monday.
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     (inWindow && queueResult.sent === 0 && !queueResult.transientBlocked) ||
     isSundayQueueSlotIST(now)
   ) {
-    cloudTickResult = await runStatelessCloudSendTick(now);
+    cloudTickResult = await runPacedCloudSend(now);
   }
 
   // 3. Send 9:00 PM IST Daily Report (triggered by Vercel 9 PM cron or ?summary=1)

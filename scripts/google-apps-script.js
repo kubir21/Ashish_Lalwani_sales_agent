@@ -19,7 +19,7 @@
  * Tabs auto-created & styled on first sync:
  *   - Active_Outreach     (cleared/rotated every 30 days)
  *   - Suppression_Archive (keeps prior 30-day emails so nobody is double-emailed)
- *   - Daily_Metrics       (1 summary row per day: Target 50-60, Companies Found, Leads Emailed)
+ *   - Daily_Metrics       (1 summary row per day: Target 75-85, Companies Found, Leads Emailed)
  *   - Suppression_Manual  (opt-outs: add one email per row under "Email"; they are never contacted)
  *
  * Script Properties (Project Settings -> Script Properties):
@@ -421,8 +421,8 @@ function doPost(e) {
       wb.props.setProperty("OUTREACH_CONFIG", JSON.stringify({
         targetQueries: cfg.targetQueries || [],
         nextQueryIndex: Number(cfg.nextQueryIndex || 0),
-        dailyTargetMin: Number(cfg.dailyTargetMin || 50),
-        dailyTargetMax: Number(cfg.dailyTargetMax || 60),
+        dailyTargetMin: Number(cfg.dailyTargetMin || 75),
+        dailyTargetMax: Number(cfg.dailyTargetMax || 85),
         rotationMode: cfg.rotationMode === "hard_clear" ? "hard_clear" : "archive_and_clear"
       }));
       return jsonResponse_({ ok: true });

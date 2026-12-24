@@ -107,6 +107,17 @@ export const LEADS = ["Asha Rao", "Vikram Sethi", "Neha Kapoor", "Rohan Mehta"].
   organization: { name: `Company ${i} Realty` },
 }));
 
+/** People Apollo returns. Full-day tests swap in a bigger pool. */
+let pool = LEADS;
+export function setLeadPool(n: number) {
+  pool = Array.from({ length: n }, (_, i) => ({
+    ...LEADS[i % LEADS.length],
+    id: `big${i}`,
+    email: LEADS[i % LEADS.length].email.replace(/@.*/, `@big${i}.example`),
+    organization: { name: `Big ${i} Realty` },
+  }));
+}
+
 interface Mail {
   to: string;
   subject: string;
@@ -142,11 +153,11 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   }
   if (url.pathname.endsWith("/mixed_people/api_search")) {
     apolloCalls++;
-    return Response.json({ people: body.page === 1 ? LEADS : [] });
+    return Response.json({ people: body.page === 1 ? pool : [] });
   }
   if (url.pathname.endsWith("/people/bulk_match")) {
     return Response.json({
-      matches: body.details.map((d: { id: string }) => LEADS.find((l) => l.id === d.id)),
+      matches: body.details.map((d: { id: string }) => pool.find((l) => l.id === d.id)),
     });
   }
   if (url.host === "api.brevo.com") {
@@ -196,7 +207,8 @@ export async function reset() {
   mails = [];
   Object.assign(faults, { claim: false, mailTo: "", outdatedScript: false, oldScript: false });
   apolloCalls = 0;
+  pool = LEADS;
   await coldStart();
-  setDailyTarget(10);
+  setDailyTarget(4); // low enough that a 1 PM ping is on pace after one mail
 }
 

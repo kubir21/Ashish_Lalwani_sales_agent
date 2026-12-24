@@ -252,16 +252,16 @@ test("IST 12:00 PM – 5:00 PM send window & 9:00 PM summary boundaries", async 
   assert.equal(getISTParts(new Date("2026-12-09T15:30:00Z")).dateKey, "2026-12-09");
 });
 
-test("50–60 daily target band & human send delay jitter", async () => {
+test("75–85 daily target band & human send delay jitter", async () => {
   for (let day = 1; day <= 31; day++) {
     const key = `2026-12-${String(day).padStart(2, "0")}`;
-    const t1 = getTodaysSendTarget(key, 50, 60);
-    const t2 = getTodaysSendTarget(key, 50, 60);
+    const t1 = getTodaysSendTarget(key);
+    const t2 = getTodaysSendTarget(key);
     assert.equal(t1, t2, "Same IST date must produce deterministic target");
-    assert.ok(t1 >= 50 && t1 <= 60, `Target ${t1} out of [50, 60] range`);
+    assert.ok(t1 >= 75 && t1 <= 85, `Target ${t1} out of [75, 85] range`);
   }
   const jitter = getHumanSendDelayMs();
-  assert.ok(jitter >= 210_000 && jitter <= 330_000);
+  assert.ok(jitter >= 150_000 && jitter <= 240_000);
 });
 
 test("30-day Google Sheet rotation boundary (29 days vs 30 days)", async () => {

@@ -47,7 +47,7 @@ Score = impact (1-5) x likelihood (1-5).
 |---|---|---|---|
 | R1 | Same person emailed twice, or two pings send one lead | 5x3 = 15 | Partly: local history, not the claim in a full tick |
 | R2 | Sunday sends mail, or Monday queue sends wrong or repeated content | 5x3 = 15 | Slot function only |
-| R3 | Daily cap exceeded. Fresh cap is 50-60; Monday total is about 110 | 4x4 = 16 | Local queue only |
+| R3 | Daily cap exceeded. Fresh cap is 75-85; Monday total is about 160 | 4x4 = 16 | Local queue only |
 | R4 | Known advisories in Next.js 16.2.11 (critical), sharp and postcss (high) | 5x3 = 15 | No |
 | R5 | A broken commit reaches production, since push deploys at once | 4x4 = 16 | No |
 | R6 | API reachable without a key | 5x2 = 10 | Auth function, not each route |
@@ -174,7 +174,7 @@ A push straight to `main` still deploys before the checks finish. Only branch pr
 |---|---|---|
 | Critical risks (15+) with an automated test or gate | 100% | Per change |
 | Duplicate mails, wrong-day mails | 0 | Weekly, from the sheet |
-| Mails per normal day / Monday after a queued Sunday | 50-60 / at most 120 | Weekly |
+| Mails per normal day / Monday after a queued Sunday | 75-85 / at most 170 | Weekly |
 | Daily reports per day | Exactly 1 | Weekly |
 | Unexplained test failures | Below 2% of runs | Monthly |
 | Check duration per push | Under 5 minutes | Monthly |
@@ -190,8 +190,8 @@ A push straight to `main` still deploys before the checks finish. Only branch pr
 
 Manual checks:
 
-- **Sunday 27 December, after 5 PM:** 50-60 `QUEUED` rows with a draft, no `SENT` row dated that day.
-- **Monday 28 December, after 5 PM:** no Sunday row still `QUEUED`, no repeated email address, total at most 120. Check bounces and spam warnings in Alina's mailbox.
+- **Sunday 27 December, after 5 PM:** 75-85 `QUEUED` rows with a draft, no `SENT` row dated that day.
+- **Monday 28 December, after 5 PM:** no Sunday row still `QUEUED`, no repeated email address, total at most 170. Check bounces and spam warnings in Alina's mailbox.
 
 ### 13. Ownership and Revision History
 
