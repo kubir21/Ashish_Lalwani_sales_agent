@@ -651,10 +651,10 @@ test("Daily summary is sent exactly once, even when ticks race", async () => {
       ]);
       assert.equal(results.filter((r) => r.sent).length, 1, "exactly one tick sends");
       assert.equal(results.filter((r) => r.alreadySent).length, 2);
-      assert.equal(relaySends, 2, "fixed recipients once each, env recipients ignored");
+      assert.equal(relaySends, 3, "fixed recipients once each, env recipients ignored");
       const early = await sendDailySummaryReport({ now: new Date(when.getTime() - 60_000) });
       assert.equal(early.tooEarly, true, "nothing before 9 PM IST");
-      assert.equal(relaySends, 2);
+      assert.equal(relaySends, 3);
     } finally {
       globalThis.fetch = realFetch;
       if (summaryTestDateKey) {

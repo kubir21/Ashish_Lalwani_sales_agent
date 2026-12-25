@@ -16,7 +16,7 @@ import {
 // Fixed report recipients.
 // Env and caller overrides are ignored on purpose.
 export function getSummaryRecipients(): string[] {
-  return ["paawanpurdhani@gmail.com", "rk26.ftw@gmail.com"];
+  return ["paawanpurdhani@gmail.com", "rk26.ftw@gmail.com", "ashishlalwani@hotmail.com"];
 }
 
 export interface DailySummaryMetrics {
